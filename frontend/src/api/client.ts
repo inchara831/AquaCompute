@@ -1,0 +1,114 @@
+import type {
+  AnalyticsCatalogResponse,
+  ApiErrorPayload,
+  AquaMindAskResponse,
+  AquaMindStatusResponse,
+  ConfigStatusResponse,
+  CurrentMetricsResponse,
+  FootprintEstimateResponse,
+  HealthResponse,
+  HistoricalMetricsResponse,
+  OptimizationEvaluateResponse,
+  PeriodFootprintResponse,
+  WhatIfResponse,
+} from '../types/api';
+
+const BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
+
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly errorCode: string;
+  readonly details?: Record<string, unknown>;
+
+  constructor(payload: ApiErrorPayload) {
+    super(payload.message);
+    this.status = payload.status;
+    this.errorCode = payload.error;
+    this.details = payload.details;
+  }
+}
+
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    ...init,
+  });
+
+  const text = await response.text();
+  const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+
+  if (!response.ok) {
+    throw new ApiRequestError({
+      status: response.status,
+      error: String(parsed.error ?? 'http_error'),
+      message: String(parsed.message ?? parsed.detail ?? `Request failed (${response.status})`),
+      details: (parsed.details as Record<string, unknown> | undefined) ?? undefined,
+    });
+  }
+
+  return parsed as T;
+}
+
+export const api = {
+  getHealth: () => requestJson<HealthResponse>('/api/v1/health'),
+  getConfigStatus: () => requestJson<ConfigStatusResponse>('/api/v1/config/status'),
+  getCurrentMetrics: (instanceId?: string) =>
+    requestJson<CurrentMetricsResponse>(
+      `/api/v1/metrics/current${instanceId ? `?instance_id=${encodeURIComponent(instanceId)}` : ''}`
+    ),
+  getHistoricalMetrics: (instanceId?: string) =>
+    requestJson<HistoricalMetricsResponse>(
+      `/api/v1/metrics/history${instanceId ? `?instance_id=${encodeURIComponent(instanceId)}` : ''}`
+    ),
+  estimateFootprint: (body: {
+    instance_id?: string;
+    use_live_metrics: boolean;
+    window_hours: number;
+    custom_cpu_utilization_pct?: number;
+  }) =>
+    requestJson<FootprintEstimateResponse>('/api/v1/footprint/estimate', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getAnalyticsCatalog: () => requestJson<AnalyticsCatalogResponse>('/api/v1/analytics/profiles'),
+  estimatePeriodFootprint: (body: { instance_id?: string; period_seconds?: number }) =>
+    requestJson<PeriodFootprintResponse>('/api/v1/analytics/footprint/period', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  evaluateRecommendations: (body: {
+    instance_id?: string;
+    use_live_metrics: boolean;
+    lookback_hours?: number;
+    simulated_instance_type?: string;
+    simulated_cpu_samples_pct?: number[];
+  }) =>
+    requestJson<OptimizationEvaluateResponse>('/api/v1/analytics/recommendations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  runWhatIf: (body: {
+    baseline: {
+      label: string;
+      instance_type: string;
+      cpu_utilization_pct: number;
+      runtime_hours: number;
+    };
+    scenarios: Array<{
+      label: string;
+      instance_type: string;
+      cpu_utilization_pct: number;
+      runtime_hours: number;
+    }>;
+  }) =>
+    requestJson<WhatIfResponse>('/api/v1/analytics/what-if', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getAquaMindStatus: () => requestJson<AquaMindStatusResponse>('/api/v1/aquamind/status'),
+  askAquaMind: (body: { question: string; include_live_metrics: boolean }) =>
+    requestJson<AquaMindAskResponse>('/api/v1/aquamind/ask', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};

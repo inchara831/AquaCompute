@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import Depends
 
+from app.analytics.water_footprint import AquaComputeWaterFootprintCalculator
 from app.aws.bedrock_kb import BedrockKnowledgeBaseClient
 from app.aws.cloudwatch import CloudWatchEc2Client
 from app.aws.dynamodb import DynamoDbRepository
@@ -56,7 +57,10 @@ def get_footprint_service(
     settings: Settings = Depends(get_settings),
     cw: CloudWatchEc2Client = Depends(get_cloudwatch_client),
 ) -> FootprintBridgeService:
-    return FootprintBridgeService(settings, cloudwatch_client=cw)
+    service = FootprintBridgeService(settings, cloudwatch_client=cw)
+    if settings.app_env != "test":
+        service.register_calculator(AquaComputeWaterFootprintCalculator())
+    return service
 
 
 def get_aquamind_service(

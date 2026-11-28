@@ -25,15 +25,39 @@ AquaCompute/
 | Owner | Scope | Status |
 | :--- | :--- | :--- |
 | **Person 1 — Cloud, Backend & RAG Engineer** | FastAPI backend, Boto3 CloudWatch EC2 telemetry, DynamoDB & S3 storage, EventBridge + Lambda collector, API Gateway SAM template, IAM policies, CloudWatch logging/alarms, AquaMind Bedrock KB RAG, API contracts | **Implemented** |
-| **Person 2 — Frontend, Analytics & ML Engineer** | React frontend UI, water-footprint calculation formula (`WaterFootprintCalculator`), ML forecasting, anomaly detection, what-if optimization simulator | **Contract ready (`frontend/` & `/api/v1/footprint/*`)** |
+| **Person 2 — AI & Application Engineer** | Documented water-footprint estimation engine (`backend/app/analytics/`), advisory optimization & what-if simulator, AquaMind analytics briefing bridge, validation tests, and functional React verification UI (`frontend/`) | **Implemented** |
 
-## Data Provenance Policy (Live vs. Calculated vs. Unconfigured)
+## Data Provenance Policy (Live vs. Calculated vs. Simulated)
 
-AquaCompute strictly separates real AWS telemetry from downstream calculations:
+AquaCompute strictly separates real AWS telemetry from downstream calculations and simulations:
 
-1. **`live_aws_data` (`is_live_aws_data: true`)**: Real EC2 metadata (`DescribeInstances`) and CloudWatch metrics (`CPUUtilization`, `NetworkIn`, `NetworkOut`, `DiskReadOps`, `DiskWriteOps`, `DiskReadBytes`, `DiskWriteBytes`, `StatusCheckFailed`). If CloudWatch has no datapoints for a metric, the backend returns `status: "unavailable"` and `value: null`—never synthetic numbers.
-2. **`calculated_estimate` (`is_calculated_estimate: true`)**: Reserved exclusively for Person 2's `WaterFootprintCalculator` module once integrated with a documented WUE/PUE formula. Until then, `POST /api/v1/footprint/estimate` returns HTTP `501`.
-3. **Important limitation**: Amazon CloudWatch **does not directly measure liters of water** consumed by an EC2 instance. AquaMind and API responses explicitly enforce this distinction.
+1. **`live_aws_data` (`is_live_aws_data: true`)**: Real EC2 metadata (`DescribeInstances`) and CloudWatch metrics (`CPUUtilization`, `NetworkIn`, `NetworkOut`, `DiskReadOps`, `DiskWriteOps`, `DiskReadBytes`, `DiskWriteBytes`, `StatusCheckFailed`). If CloudWatch has no datapoints for a metric, the backend returns `status: "unavailable"` and `value: null`—never synthetic numbers. Note that basic EC2 CloudWatch metrics use a 5-minute (`300s`) aggregation interval and are delayed, not instantaneous.
+2. **`calculated_estimate` (`is_calculated_estimate: true`)**: Computed by Person 2's `AquaComputeWaterFootprintCalculator` using documented power/PUE/WUE formulas. If `CPUUtilization` is unavailable, the backend returns HTTP `422 insufficient_data` rather than inventing a CPU value.
+3. **`simulated_scenario` / `simulated_test_input`**: Used only by the What-If Simulator (`/api/v1/analytics/what-if`) and the explicit Synthetic Test Mode in Optimization Evaluation (`/api/v1/analytics/recommendations` with `use_live_metrics=false`).
+4. **Important limitation**: Amazon CloudWatch **does not directly measure liters of water** consumed by an EC2 instance. AquaMind and all UI/API views explicitly state this limitation.
+
+## Water-Footprint Estimation Methodology (Module A)
+
+Implemented in [backend/app/analytics/water_footprint.py](backend/app/analytics/water_footprint.py) and [backend/app/analytics/instance_profiles.py](backend/app/analytics/instance_profiles.py):
+
+1. **IT Server Power ($P_{\text{IT}}$ in Watts)** — Linear CPU utilization model (Fan et al., ISCA 2007) parameterized by vCPU-normalized EC2 power profiles (Cloud Carbon Footprint / Teads AWS EC2 / SPECpower methodology):
+   $$P_{\text{IT}}(u) = P_{\text{idle}} + (P_{\text{max}} - P_{\text{idle}}) \cdot \left(\frac{u}{100}\right)$$
+2. **IT Energy ($E_{\text{IT}}$ in kWh)** over `window_hours` ($T$):
+   $$E_{\text{IT}} = \frac{P_{\text{IT}}(u) \times T}{1000}$$
+3. **Total Facility Energy ($E_{\text{total}}$ in kWh)** using **PUE** (default `1.15`, AWS Sustainability benchmark):
+   $$E_{\text{total}} = E_{\text{IT}} \times \text{PUE}$$
+4. **Estimated Direct Water Footprint (Liters)** using **The Green Grid WUE** definition ($\text{WUE} = \text{Site Water (L)} / E_{\text{IT}}\text{ (kWh)}$):
+   $$\text{Water (L)} = E_{\text{IT}} \times \text{WUE}$$
+   - Default AWS direct WUE: **0.15 L/kWh** (AWS 2024 Water Stewardship global average, `sustainability.aboutamazon.com/environment/the-cloud`).
+   - Industry comparison benchmark: **1.80 L/kWh** (LBNL / Mytton 2021 *npj Clean Water* legacy + indirect cooling/electricity average).
+5. **Uncertainty & Limitations**:
+   - Reports a **±40% uncertainty band** (`0.60x` to `1.40x`) to reflect unmeasured multi-tenant host sharing, memory/disk power variance, and regional cooling differences.
+   - AWS does not publish per-EC2-instance or per-AZ water meters; CloudWatch CPU is an indirect proxy.
+
+## Advisory Optimization & What-If Simulator (Module B)
+
+- **Advisory Optimization** (`POST /api/v1/analytics/recommendations`): Classifies collected CPU samples into `idle` (<5%), `underutilized` (5–20%), `moderate` (20–70%), `high` (>=70%), or `insufficient_data` (empty), and suggests non-destructive reviews (off-hours scheduling, downsizing, or Graviton migration; warns against downsizing at high CPU). **AquaCompute never starts, stops, resizes, or modifies AWS resources automatically.**
+- **What-If Simulator** (`POST /api/v1/analytics/what-if`): Compares baseline vs. candidate EC2 instance types, CPU levels, and runtime hours with projected water/energy deltas.
 
 ## AWS Architecture & Services
 
@@ -75,6 +99,12 @@ Defined in [backend/infra/template.yaml](backend/infra/template.yaml):
   - **Bedrock Knowledge Base vector store**: Provisioning an **Amazon OpenSearch Serverless** collection carries minimum OCU hourly charges (~$175–$350+/month if left active). Only provision when ready, consider lower-cost vector backends (e.g., S3 Vectors where supported in your region), and tear down after demos.
   - **Bedrock model inference**: Pay-per-token (no AWS free tier).
 
-## Quick Start (Local Development)
+## Quick Start & Testing Real AWS Data
 
-See [backend/README.md](backend/README.md) for full environment setup, API examples, and pytest instructions, and [frontend/README.md](frontend/README.md) for Person 2 integration steps.
+1. **Backend (`backend/`)**: See [backend/README.md](backend/README.md) to configure `backend/.env` (`AWS_REGION`, `AWS_PROFILE`, `EC2_INSTANCE_ID`), run `pytest`, and start FastAPI on `http://localhost:8000`.
+2. **Frontend (`frontend/`)**: See [frontend/README.md](frontend/README.md) to run the functional React verification console on `http://localhost:5173`.
+3. **Testing with Real AWS Data**:
+   - Authenticate locally using an authorized read-only AWS CLI profile/SSO session (`aws sso login --profile <profile>`)—never hardcode keys in source or `.env.example`.
+   - Set `AWS_REGION` and `EC2_INSTANCE_ID` in `backend/.env` (untracked by Git).
+   - Start backend + frontend and click **Fetch Live AWS Data**; verify `/api/v1/config/status` reports `configured_ready_for_live_ec2: true` and live metrics show `[LIVE AWS TELEMETRY]` with CloudWatch timestamps.
+   - If AWS credentials or an EC2 instance are not configured yet, the console displays **AWS Not Configured** cleanly and still allows verifying the **What-If Simulator** and **Synthetic Test Mode** (`[SIMULATED TEST INPUT]`).

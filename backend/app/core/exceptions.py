@@ -72,3 +72,10 @@ class FootprintNotIntegratedError(AquaComputeError):
 
     status_code = 501
     error_code = "footprint_calculator_not_integrated"
+
+
+class InsufficientDataError(AquaComputeError):
+    """Raised when required telemetry inputs are unavailable to compute an estimate."""
+
+    status_code = 422
+    error_code = "insufficient_data"

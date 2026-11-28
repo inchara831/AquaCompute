@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import aquamind, collections, footprint, health, metrics
+from app.api.routes import analytics, aquamind, collections, footprint, health, metrics
 from app.aws.clients import get_aws_client
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AquaComputeError
@@ -101,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(collections.router, prefix=api_prefix)
     application.include_router(footprint.router, prefix=api_prefix)
     application.include_router(aquamind.router, prefix=api_prefix)
+    application.include_router(analytics.router, prefix=api_prefix)
 
     return application
 

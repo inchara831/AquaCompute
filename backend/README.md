@@ -59,8 +59,13 @@ The test suite covers:
 | `GET` | `/api/v1/metrics/history` | Time-series CloudWatch metrics (`start_time`, `end_time`, `period_seconds`) |
 | `GET` | `/api/v1/collections` | Stored DynamoDB snapshots & latest collection run status |
 | `POST` | `/api/v1/collections/collect` | Trigger on-demand collection to DynamoDB (+ optional S3 export) |
-| `GET` | `/api/v1/footprint/status` | Check whether Person 2's calculator is integrated |
-| `POST` | `/api/v1/footprint/estimate` | Run Person 2's water-footprint calculation (`501` until integrated) |
+| `GET` | `/api/v1/footprint/status` | Check integration status (`integrated: true` in non-test environments) |
+| `POST` | `/api/v1/footprint/estimate` | Run Person 2's water-footprint calculation (`422 insufficient_data` if CPU missing) |
+| `GET` | `/api/v1/analytics/profiles` | Documented EC2 power profiles and PUE/WUE constants |
+| `POST` | `/api/v1/analytics/footprint/period` | Estimate energy & water across live CloudWatch history buckets |
+| `POST` | `/api/v1/analytics/recommendations` | Advisory-only optimization analysis (live or explicit synthetic test mode) |
+| `POST` | `/api/v1/analytics/what-if` | Simulated What-If scenario comparison |
+| `POST` | `/api/v1/analytics/aquamind-brief` | Combine footprint/optimization summary with Person 1's AquaMind RAG |
 | `GET` | `/api/v1/aquamind/status` | Bedrock Knowledge Base readiness & setup steps |
 | `POST` | `/api/v1/aquamind/ask` | Grounded RAG Q&A with exact source citations & live EC2 context |
 
