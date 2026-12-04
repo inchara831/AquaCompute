@@ -55,6 +55,7 @@ The test suite covers:
 | :--- | :--- | :--- |
 | `GET` | `/api/v1/health` | Service liveness & integration readiness summary |
 | `GET` | `/api/v1/config/status` | Non-secret config status & missing setup checklist |
+| `GET` | `/api/v1/metrics/instances` | List accessible EC2 instances (with `Name` tags) in configured region |
 | `GET` | `/api/v1/metrics/current` | Live EC2 metadata + latest CloudWatch metrics |
 | `GET` | `/api/v1/metrics/history` | Time-series CloudWatch metrics (`start_time`, `end_time`, `period_seconds`) |
 | `GET` | `/api/v1/collections` | Stored DynamoDB snapshots & latest collection run status |
@@ -62,6 +63,8 @@ The test suite covers:
 | `GET` | `/api/v1/footprint/status` | Check integration status (`integrated: true` in non-test environments) |
 | `POST` | `/api/v1/footprint/estimate` | Run Person 2's water-footprint calculation (`422 insufficient_data` if CPU missing) |
 | `GET` | `/api/v1/analytics/profiles` | Documented EC2 power profiles and PUE/WUE constants |
+| `POST` | `/api/v1/analytics/resource-overview` | Plain-English 5-question resource overview, trend buckets & recommendations |
+| `POST` | `/api/v1/analytics/resources-summary` | Account/region comparison across accessible EC2 instances & total footprint |
 | `POST` | `/api/v1/analytics/footprint/period` | Estimate energy & water across live CloudWatch history buckets |
 | `POST` | `/api/v1/analytics/recommendations` | Advisory-only optimization analysis (live or explicit synthetic test mode) |
 | `POST` | `/api/v1/analytics/what-if` | Simulated What-If scenario comparison |

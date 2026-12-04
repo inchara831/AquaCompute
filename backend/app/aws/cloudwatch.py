@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.core.exceptions import MetricUnavailableError, ResourceNotFoundError
 from app.models.metrics import (
     CurrentMetricsResponse,
+    Ec2InstanceListResponse,
     Ec2InstanceMetadata,
     HistoricalMetricsResponse,
     MetricHistorySeries,
@@ -74,6 +75,45 @@ class CloudWatchEc2Client:
             self._settings, "cloudwatch", region_name=region
         )
 
+    @staticmethod
+    def _extract_instance_name(inst: dict[str, Any]) -> str | None:
+        for tag in inst.get("Tags") or []:
+            if tag.get("Key") == "Name" and tag.get("Value"):
+                return str(tag["Value"])
+        return None
+
+    def _to_metadata(self, inst: dict[str, Any], region: str, fallback_id: str = "") -> Ec2InstanceMetadata:
+        return Ec2InstanceMetadata(
+            instance_id=inst.get("InstanceId", fallback_id),
+            instance_name=self._extract_instance_name(inst),
+            region=region,
+            instance_type=inst.get("InstanceType"),
+            state=(inst.get("State") or {}).get("Name"),
+            availability_zone=(inst.get("Placement") or {}).get("AvailabilityZone"),
+            platform_details=inst.get("PlatformDetails"),
+        )
+
+    def list_instances(self) -> Ec2InstanceListResponse:
+        """List accessible EC2 instances in the configured AWS region (read-only)."""
+        from app.core.exceptions import ConfigurationError
+
+        if not self._settings.is_aws_region_configured:
+            raise ConfigurationError(
+                "AWS_REGION is not configured with a valid AWS region (e.g., us-east-1).",
+                missing_fields=["AWS_REGION"],
+            )
+        region = self._settings.aws_region.strip()
+        try:
+            response = self._ec2(region).describe_instances(MaxResults=25)
+        except Exception as exc:
+            raise translate_aws_error(exc, context="ec2:DescribeInstances(list)") from exc
+
+        instances: list[Ec2InstanceMetadata] = []
+        for res in response.get("Reservations", []):
+            for inst in res.get("Instances", []):
+                instances.append(self._to_metadata(inst, region))
+        return Ec2InstanceListResponse(region=region, instances=instances)
+
     def describe_instance(self, instance_id: str, region: str) -> Ec2InstanceMetadata:
         """Fetch real EC2 metadata using DescribeInstances."""
         try:
@@ -88,14 +128,7 @@ class CloudWatchEc2Client:
             )
 
         inst = reservations[0]["Instances"][0]
-        return Ec2InstanceMetadata(
-            instance_id=inst.get("InstanceId", instance_id),
-            region=region,
-            instance_type=inst.get("InstanceType"),
-            state=(inst.get("State") or {}).get("Name"),
-            availability_zone=(inst.get("Placement") or {}).get("AvailabilityZone"),
-            platform_details=inst.get("PlatformDetails"),
-        )
+        return self._to_metadata(inst, region, fallback_id=instance_id)
 
     @staticmethod
     def _build_metric_queries(instance_id: str, period_seconds: int) -> list[dict[str, Any]]:

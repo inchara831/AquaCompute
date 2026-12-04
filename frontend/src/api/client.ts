@@ -2,14 +2,18 @@ import type {
   AnalyticsCatalogResponse,
   ApiErrorPayload,
   AquaMindAskResponse,
+  AquaMindBriefResponse,
   AquaMindStatusResponse,
   ConfigStatusResponse,
   CurrentMetricsResponse,
+  Ec2InstanceListResponse,
   FootprintEstimateResponse,
   HealthResponse,
   HistoricalMetricsResponse,
   OptimizationEvaluateResponse,
   PeriodFootprintResponse,
+  ResourceOverviewResponse,
+  ResourcesSummaryResponse,
   WhatIfResponse,
 } from '../types/api';
 
@@ -52,10 +56,32 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   getHealth: () => requestJson<HealthResponse>('/api/v1/health'),
   getConfigStatus: () => requestJson<ConfigStatusResponse>('/api/v1/config/status'),
+  listInstances: () => requestJson<Ec2InstanceListResponse>('/api/v1/metrics/instances'),
   getCurrentMetrics: (instanceId?: string) =>
     requestJson<CurrentMetricsResponse>(
       `/api/v1/metrics/current${instanceId ? `?instance_id=${encodeURIComponent(instanceId)}` : ''}`
     ),
+  getResourceOverview: (body: { instance_id?: string; window_hours: number }) =>
+    requestJson<ResourceOverviewResponse>('/api/v1/analytics/resource-overview', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getResourcesSummary: (body: { window_hours: number; instance_ids?: string[] }) =>
+    requestJson<ResourcesSummaryResponse>('/api/v1/analytics/resources-summary', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  generateAquaMindBrief: (body: {
+    instance_id?: string;
+    use_live_metrics: boolean;
+    window_hours: number;
+    ask_aquamind: boolean;
+    custom_question?: string;
+  }) =>
+    requestJson<AquaMindBriefResponse>('/api/v1/analytics/aquamind-brief', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   getHistoricalMetrics: (instanceId?: string) =>
     requestJson<HistoricalMetricsResponse>(
       `/api/v1/metrics/history${instanceId ? `?instance_id=${encodeURIComponent(instanceId)}` : ''}`

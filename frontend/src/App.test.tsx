@@ -2,12 +2,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
-describe('AquaCompute verification console', () => {
+describe('AquaCompute classic dashboard', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('shows clear AWS Not Configured state without fabricating live metrics', async () => {
+  it('shows clear AWS setup guidance when unconfigured and lets user run What-If Simulator', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/api/v1/health')) {
@@ -17,8 +17,8 @@ describe('AquaCompute verification console', () => {
             service: 'AquaCompute',
             version: '0.1.0',
             environment: 'development',
-            timestamp: '2026-11-28T10:00:00Z',
-            checks: { api: 'ok', aws_ec2_target: 'not_configured' },
+            timestamp: '2026-11-30T10:00:00Z',
+            checks: { api: 'ok', aws_ec2_target: 'not_configured', bedrock_kb: 'not_configured' },
           }),
           { status: 200 }
         );
@@ -93,25 +93,25 @@ describe('AquaCompute verification console', () => {
             is_live_aws_data: false,
             is_simulated_scenario: true,
             baseline: {
-              label: 'Baseline',
+              label: 'Current setup (t3.medium, 24h)',
               instance_type: 't3.medium',
               cpu_utilization_pct: 15,
               runtime_hours: 24,
               pue_factor: 1.15,
               wue_liters_per_kwh: 0.15,
-              estimated_it_energy_kwh: 0.11,
-              estimated_total_energy_kwh: 0.13,
-              estimated_water_liters: 0.017,
-              uncertainty_low_liters: 0.01,
-              uncertainty_high_liters: 0.024,
+              estimated_it_energy_kwh: 0.114,
+              estimated_total_energy_kwh: 0.131,
+              estimated_water_liters: 0.0171,
+              uncertainty_low_liters: 0.0103,
+              uncertainty_high_liters: 0.0239,
               water_delta_liters: 0,
               water_reduction_pct: 0,
               energy_delta_kwh: 0,
-              assumptions: ['Test assumption'],
+              assumptions: ['Linear CPU power curve'],
             },
             scenarios: [
               {
-                label: 'Graviton',
+                label: 'Energy-efficient Graviton server (t4g.medium, 24h)',
                 instance_type: 't4g.medium',
                 cpu_utilization_pct: 15,
                 runtime_hours: 24,
@@ -119,16 +119,16 @@ describe('AquaCompute verification console', () => {
                 wue_liters_per_kwh: 0.15,
                 estimated_it_energy_kwh: 0.068,
                 estimated_total_energy_kwh: 0.079,
-                estimated_water_liters: 0.01,
-                uncertainty_low_liters: 0.006,
-                uncertainty_high_liters: 0.014,
-                water_delta_liters: -0.007,
-                water_reduction_pct: 39.8,
-                energy_delta_kwh: -0.051,
-                assumptions: ['Graviton assumption'],
+                estimated_water_liters: 0.0102,
+                uncertainty_low_liters: 0.0061,
+                uncertainty_high_liters: 0.0143,
+                water_delta_liters: -0.0069,
+                water_reduction_pct: 40.3,
+                energy_delta_kwh: -0.052,
+                assumptions: ['Graviton profile'],
               },
             ],
-            simulated_at: '2026-11-28T10:00:00Z',
+            simulated_at: '2026-11-30T10:00:00Z',
           }),
           { status: 200 }
         );
@@ -140,19 +140,20 @@ describe('AquaCompute verification console', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText(/AWS Not Configured for Live EC2 Monitoring/i)).toBeInTheDocument();
+      expect(screen.getByText(/AWS is not connected yet/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Live AWS Telemetry/i)).toBeInTheDocument();
-    expect(screen.getByText(/Calculated Estimate/i)).toBeInTheDocument();
-    expect(screen.getByText(/Simulated Scenario/i)).toBeInTheDocument();
+    expect(screen.getByText(/1\. Monitored AWS Resource/i)).toBeInTheDocument();
+    expect(screen.getByText(/2\. Estimated Water Footprint/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Run What-If Comparison/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Try Simulated What-If Calculator Instead/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Compare Scenarios/i }));
+
     await waitFor(() => {
-      expect(screen.getByText(/39.80%/i)).toBeInTheDocument();
+      expect(screen.getByText(/40\.3%/i)).toBeInTheDocument();
     });
   });
 
-  it('renders live AWS metrics, unavailable metric labels, and calculated water estimates', async () => {
+  it('renders resource-wise overview, live AWS badge, trend chart, and AquaMind tab', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/api/v1/health')) {
@@ -162,8 +163,8 @@ describe('AquaCompute verification console', () => {
             service: 'AquaCompute',
             version: '0.1.0',
             environment: 'development',
-            timestamp: '2026-11-28T10:00:00Z',
-            checks: { api: 'ok', aws_ec2_target: 'configured' },
+            timestamp: '2026-11-30T10:00:00Z',
+            checks: { api: 'ok', aws_ec2_target: 'configured', bedrock_kb: 'configured' },
           }),
           { status: 200 }
         );
@@ -172,7 +173,7 @@ describe('AquaCompute verification console', () => {
         return new Response(
           JSON.stringify({
             configured_ready_for_live_ec2: true,
-            configured_ready_for_aquamind: false,
+            configured_ready_for_aquamind: true,
             settings: {
               aws_region_configured: true,
               aws_region: 'us-east-1',
@@ -182,10 +183,29 @@ describe('AquaCompute verification console', () => {
               polling_interval_seconds: 300,
               cloudwatch_metric_period_seconds: 300,
               s3_configured: false,
-              bedrock_configured: false,
+              bedrock_configured: true,
             },
             missing_configuration: [],
             setup_instructions: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/api/v1/metrics/instances')) {
+        return new Response(
+          JSON.stringify({
+            region: 'us-east-1',
+            instances: [
+              {
+                instance_id: 'i-0123456789abcdef0',
+                instance_name: 'WebApp-Prod',
+                region: 'us-east-1',
+                instance_type: 't3.micro',
+                state: 'running',
+                availability_zone: 'us-east-1a',
+                platform_details: 'Linux/UNIX',
+              },
+            ],
           }),
           { status: 200 }
         );
@@ -205,11 +225,67 @@ describe('AquaCompute verification console', () => {
       if (url.endsWith('/api/v1/aquamind/status')) {
         return new Response(
           JSON.stringify({
-            status: 'not_configured',
-            bedrock_region: null,
-            knowledge_base_configured: false,
-            model_id: null,
+            status: 'configured',
+            bedrock_region: 'us-east-1',
+            knowledge_base_configured: true,
+            model_id: 'anthropic.claude-3-haiku-20240307-v1:0',
             setup_instructions: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith('/api/v1/analytics/resource-overview')) {
+        return new Response(
+          JSON.stringify({
+            data_classification: 'resource_overview',
+            resource_id: 'i-0123456789abcdef0',
+            resource_name: 'WebApp-Prod',
+            resource_type: 't3.micro',
+            region: 'us-east-1',
+            state: 'running',
+            window_hours: 24,
+            period_label: 'Last 24 hours',
+            last_updated_at: '2026-11-30T10:00:00Z',
+            cloudwatch_delay_seconds: 300,
+            usage_status: 'idle',
+            usage_label: 'Mostly idle (very low activity)',
+            average_cpu_pct: 3.4,
+            estimate_status: 'estimated',
+            estimated_water_liters: 0.0152,
+            uncertainty_low_liters: 0.0091,
+            uncertainty_high_liters: 0.0213,
+            estimated_energy_kwh: 0.1165,
+            wue_liters_per_kwh: 0.15,
+            pue_factor: 1.15,
+            plain_english_why: 'During last 24 hours, this t3.micro server averaged 3.4% CPU usage.',
+            plain_english_method: 'Calculated from real AWS CloudWatch CPU readings.',
+            top_action_title: 'Review idle instance runtime & consider off-hours scheduling',
+            top_action_summary: 'Advisory only — potential reduction ~50.0%.',
+            recommendations: [
+              {
+                recommendation_id: 'adv-idle-schedule',
+                category: 'schedule_idle_stop',
+                title: 'Review idle instance runtime & consider off-hours scheduling',
+                advisory_only: true,
+                rationale: 'Observed average CPU is below 5%.',
+                supporting_evidence: {},
+                suggested_target_instance_type: null,
+                estimated_daily_water_saved_liters: 0.0076,
+                estimated_water_reduction_pct: 50.0,
+                assumptions: ['12h/day schedule'],
+              },
+            ],
+            trend_buckets: [
+              {
+                timestamp: '2026-11-30T09:00:00Z',
+                cpu_utilization_pct: 3.4,
+                period_hours: 1,
+                estimated_it_energy_kwh: 0.004,
+                estimated_total_energy_kwh: 0.0046,
+                estimated_water_liters: 0.0006,
+              },
+            ],
+            assumptions: ['IT power curve assumption'],
           }),
           { status: 200 }
         );
@@ -222,11 +298,12 @@ describe('AquaCompute verification console', () => {
             is_calculated_estimate: false,
             is_demo_data: false,
             source: 'Amazon CloudWatch + Amazon EC2',
-            collected_at: '2026-11-28T10:00:00Z',
+            collected_at: '2026-11-30T10:00:00Z',
             period_seconds: 300,
             polling_interval_seconds: 300,
             instance: {
               instance_id: 'i-0123456789abcdef0',
+              instance_name: 'WebApp-Prod',
               region: 'us-east-1',
               instance_type: 't3.micro',
               state: 'running',
@@ -239,94 +316,86 @@ describe('AquaCompute verification console', () => {
                 namespace: 'AWS/EC2',
                 statistic: 'Average',
                 unit: 'Percent',
-                value: 14.5,
-                timestamp: '2026-11-28T09:55:00Z',
+                value: 3.4,
+                timestamp: '2026-11-30T09:55:00Z',
                 status: 'available',
               },
-              DiskReadOps: {
-                metric_name: 'DiskReadOps',
-                namespace: 'AWS/EC2',
-                statistic: 'Sum',
-                unit: 'Count',
-                value: null,
-                timestamp: null,
-                status: 'unavailable',
-              },
             },
-            notes: ['CloudWatch does not directly measure water consumption.'],
+            notes: [],
           }),
           { status: 200 }
         );
       }
-      if (url.includes('/api/v1/metrics/history')) {
+      if (url.endsWith('/api/v1/analytics/resources-summary')) {
         return new Response(
           JSON.stringify({
-            data_classification: 'live_aws_data',
-            is_live_aws_data: true,
-            is_calculated_estimate: false,
-            source: 'Amazon CloudWatch',
-            instance_id: 'i-0123456789abcdef0',
+            data_classification: 'resources_summary',
             region: 'us-east-1',
-            start_time: '2026-11-28T04:00:00Z',
-            end_time: '2026-11-28T10:00:00Z',
-            period_seconds: 300,
-            series: {
-              CPUUtilization: {
-                metric_name: 'CPUUtilization',
-                unit: 'Percent',
-                statistic: 'Average',
-                datapoints: [{ timestamp: '2026-11-28T09:55:00Z', value: 14.5 }],
+            window_hours: 24,
+            period_label: 'Last 24 hours',
+            last_updated_at: '2026-11-30T10:00:00Z',
+            resource_count: 2,
+            estimated_resource_count: 1,
+            total_estimated_water_liters: 0.0152,
+            total_uncertainty_low_liters: 0.0091,
+            total_uncertainty_high_liters: 0.0213,
+            total_estimated_energy_kwh: 0.1165,
+            resources: [
+              {
+                resource_id: 'i-0123456789abcdef0',
+                resource_name: 'WebApp-Prod',
+                resource_type: 't3.micro',
+                region: 'us-east-1',
+                state: 'running',
+                usage_status: 'idle',
+                usage_label: 'Mostly idle (very low activity)',
+                average_cpu_pct: 3.4,
+                estimate_status: 'estimated',
+                estimated_water_liters: 0.0152,
+                uncertainty_low_liters: 0.0091,
+                uncertainty_high_liters: 0.0213,
+                estimated_energy_kwh: 0.1165,
+                top_action_title: 'Review idle instance runtime & consider off-hours scheduling',
               },
-            },
+              {
+                resource_id: 'i-0fedcba9876543210',
+                resource_name: 'Batch-Stopped',
+                resource_type: 't3.small',
+                region: 'us-east-1',
+                state: 'stopped',
+                usage_status: 'insufficient_data',
+                usage_label: 'Not enough data to estimate',
+                average_cpu_pct: null,
+                estimate_status: 'insufficient_data',
+                estimated_water_liters: null,
+                uncertainty_low_liters: null,
+                uncertainty_high_liters: null,
+                estimated_energy_kwh: null,
+                top_action_title: 'Check server status or choose a longer time window',
+              },
+            ],
+            notes: [],
           }),
           { status: 200 }
         );
       }
-      if (url.endsWith('/api/v1/footprint/estimate')) {
+      if (url.endsWith('/api/v1/aquamind/ask')) {
         return new Response(
           JSON.stringify({
-            data_classification: 'calculated_estimate',
-            is_live_aws_data: false,
-            is_calculated_estimate: true,
-            estimated_water_liters: 0.0124,
-            estimated_energy_kwh: 0.095,
-            wue_liters_per_kwh: 0.15,
-            pue_factor: 1.15,
-            methodology_name: 'linear-cpu-power-pue-greengrid-wue-v1',
-            methodology_reference: 'AWS Sustainability',
-            assumptions: ['IT power assumption'],
-            inputs_used: {
-              instance_id: 'i-0123456789abcdef0',
-              region: 'us-east-1',
-              instance_type: 't3.micro',
-              cpu_utilization_pct: 14.5,
-              window_hours: 24,
-              metrics_timestamp: '2026-11-28T09:55:00Z',
-              metrics_source: 'live_aws_cloudwatch',
-            },
-            calculated_at: '2026-11-28T10:00:00Z',
-          }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/api/v1/analytics/footprint/period')) {
-        return new Response('{}', { status: 422 });
-      }
-      if (url.endsWith('/api/v1/analytics/recommendations')) {
-        return new Response(
-          JSON.stringify({
-            data_classification: 'advisory_analysis',
-            inputs_classification: 'live_aws_cloudwatch',
-            instance_id: 'i-0123456789abcdef0',
-            instance_type: 't3.micro',
-            workload_band: 'underutilized',
-            average_cpu_pct: 14.5,
-            peak_cpu_pct: 14.5,
-            datapoints_analyzed: 1,
-            baseline_daily_water_liters: 0.0124,
-            advisory_notice: 'Advisory only.',
-            recommendations: [],
-            evaluated_at: '2026-11-28T10:00:00Z',
+            answer: 'Your WebApp-Prod server is mostly idle [Source 1].',
+            citations: [
+              {
+                source_uri: 's3://docs/wue.pdf',
+                source_type: 'S3',
+                excerpt: 'WUE measures cooling water per IT kWh.',
+                score: 0.9,
+                metadata: {},
+              },
+            ],
+            live_metrics_included: true,
+            bedrock_model_id: 'anthropic.claude-3-haiku-20240307-v1:0',
+            provenance_note: 'CloudWatch does not directly measure liters of water.',
+            answered_at: '2026-11-30T10:00:00Z',
           }),
           { status: 200 }
         );
@@ -338,9 +407,19 @@ describe('AquaCompute verification console', () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText(/0\.012400 L/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/0\.0152 Liters/i).length).toBeGreaterThanOrEqual(2);
     });
-    expect(screen.getByText('Unavailable')).toBeInTheDocument();
-    expect(screen.getByText(/underutilized/i)).toBeInTheDocument();
+    expect(screen.getByText(/Total Estimated Water Footprint/i)).toBeInTheDocument();
+    expect(screen.getByText(/Batch-Stopped/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/WebApp-Prod/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText(/Estimated water footprint trend over time/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ask AquaMind \(AI Guide\)/i }));
+    expect(screen.getByRole('button', { name: /Generate Full AquaMind Brief/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Ask AquaMind$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Your WebApp-Prod server is mostly idle/i)).toBeInTheDocument();
+    });
   });
 });

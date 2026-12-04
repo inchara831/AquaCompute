@@ -25,7 +25,7 @@ AquaCompute/
 | Owner | Scope | Status |
 | :--- | :--- | :--- |
 | **Person 1 — Cloud, Backend & RAG Engineer** | FastAPI backend, Boto3 CloudWatch EC2 telemetry, DynamoDB & S3 storage, EventBridge + Lambda collector, API Gateway SAM template, IAM policies, CloudWatch logging/alarms, AquaMind Bedrock KB RAG, API contracts | **Implemented** |
-| **Person 2 — AI & Application Engineer** | Documented water-footprint estimation engine (`backend/app/analytics/`), advisory optimization & what-if simulator, AquaMind analytics briefing bridge, validation tests, and functional React verification UI (`frontend/`) | **Implemented** |
+| **Person 2 — AI & Application Engineer** | Documented water-footprint estimation engine (`backend/app/analytics/`), advisory optimization & what-if simulator, plain-English resource overview API, validation tests, and classic Emerald Ink (`#064E3B`) & Champagne (`#F8E7C9`) React dashboard (`frontend/`) | **Implemented** |
 
 ## Data Provenance Policy (Live vs. Calculated vs. Simulated)
 
@@ -103,8 +103,8 @@ Defined in [backend/infra/template.yaml](backend/infra/template.yaml):
 
 1. **Backend (`backend/`)**: See [backend/README.md](backend/README.md) to configure `backend/.env` (`AWS_REGION`, `AWS_PROFILE`, `EC2_INSTANCE_ID`), run `pytest`, and start FastAPI on `http://localhost:8000`.
 2. **Frontend (`frontend/`)**: See [frontend/README.md](frontend/README.md) to run the functional React verification console on `http://localhost:5173`.
-3. **Testing with Real AWS Data**:
-   - Authenticate locally using an authorized read-only AWS CLI profile/SSO session (`aws sso login --profile <profile>`)—never hardcode keys in source or `.env.example`.
-   - Set `AWS_REGION` and `EC2_INSTANCE_ID` in `backend/.env` (untracked by Git).
-   - Start backend + frontend and click **Fetch Live AWS Data**; verify `/api/v1/config/status` reports `configured_ready_for_live_ec2: true` and live metrics show `[LIVE AWS TELEMETRY]` with CloudWatch timestamps.
-   - If AWS credentials or an EC2 instance are not configured yet, the console displays **AWS Not Configured** cleanly and still allows verifying the **What-If Simulator** and **Synthetic Test Mode** (`[SIMULATED TEST INPUT]`).
+3. **Testing with Real AWS Data (`Inchara-Cloud` / Account `584120133247`)**:
+   - Install AWS CLI v2 if not already installed and authenticate locally using a read-only IAM / AWS SSO profile (for example, `aws configure sso` or `aws sso login --profile inchara-readonly`) — never hardcode secret keys in source or `.env.example`.
+   - Copy `backend/.env.example` to `backend/.env` (ignored by Git) and set your real `AWS_REGION`, `AWS_PROFILE`, and `EC2_INSTANCE_ID` (`i-...`).
+   - Start backend + frontend and click **Refresh Data**; verify `/api/v1/config/status` reports `configured_ready_for_live_ec2: true` and live metrics show **Live AWS Data** with CloudWatch timestamps.
+   - If AWS credentials or an EC2 instance are not configured yet, the dashboard displays **AWS is not connected yet** cleanly and still allows verifying the **What-If Simulator** and **Practice Recommendation Check**.

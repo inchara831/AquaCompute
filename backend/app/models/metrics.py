@@ -24,11 +24,19 @@ class Ec2InstanceMetadata(BaseModel):
     """Metadata retrieved from EC2 DescribeInstances."""
 
     instance_id: str
+    instance_name: str | None = None
     region: str
     instance_type: str | None = None
     state: str | None = None
     availability_zone: str | None = None
     platform_details: str | None = None
+
+
+class Ec2InstanceListResponse(BaseModel):
+    """Accessible EC2 instances discovered in the configured AWS region."""
+
+    region: str
+    instances: list[Ec2InstanceMetadata] = Field(default_factory=list)
 
 
 class CurrentMetricsResponse(BaseModel):

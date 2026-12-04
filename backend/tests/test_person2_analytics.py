@@ -287,3 +287,155 @@ def test_calculator_protocol_conformance() -> None:
     resp = calc.estimate(inputs)
     assert resp.methodology_name == "linear-cpu-power-pue-greengrid-wue-v1"
     assert resp.estimated_water_liters > 0
+
+
+class _NamedEc2Client:
+    def describe_instances(self, **kwargs: object) -> dict[str, object]:
+        return {
+            "Reservations": [
+                {
+                    "Instances": [
+                        {
+                            "InstanceId": "i-0123456789abcdef0",
+                            "InstanceType": "t3.micro",
+                            "State": {"Name": "running"},
+                            "Placement": {"AvailabilityZone": "us-east-1a"},
+                            "PlatformDetails": "Linux/UNIX",
+                            "Tags": [{"Key": "Name", "Value": "WebApp-Prod"}],
+                        }
+                    ]
+                }
+            ]
+        }
+
+
+def test_list_instances_and_resource_overview_with_and_without_data() -> None:
+    dev_settings = Settings(
+        _env_file=None,
+        app_env="development",
+        aws_region="us-east-1",
+        ec2_instance_id="i-0123456789abcdef0",
+    )
+    now = datetime.now(timezone.utc)
+    ts1 = now - timedelta(hours=1)
+    cw_with_data = CloudWatchEc2Client(
+        dev_settings,
+        ec2_client=_NamedEc2Client(),
+        cloudwatch_client=StubCloudWatchClient(
+            results=[{"Id": "cpu_util", "Timestamps": [ts1], "Values": [3.5]}]
+        ),
+    )
+
+    app = create_app(dev_settings)
+    app.dependency_overrides[get_cloudwatch_client] = lambda: cw_with_data
+    client = TestClient(app)
+
+    list_resp = client.get("/api/v1/metrics/instances")
+    assert list_resp.status_code == 200
+    assert list_resp.json()["instances"][0]["instance_name"] == "WebApp-Prod"
+
+    ov_resp = client.post("/api/v1/analytics/resource-overview", json={"window_hours": 24})
+    assert ov_resp.status_code == 200
+    ov_body = ov_resp.json()
+    assert ov_body["resource_name"] == "WebApp-Prod"
+    assert ov_body["estimate_status"] == "estimated"
+    assert ov_body["usage_status"] == "idle"
+    assert ov_body["estimated_water_liters"] > 0.0
+    assert len(ov_body["trend_buckets"]) == 1
+
+    # Missing CPU datapoints -> graceful "insufficient_data" overview without fabricating liters
+    cw_no_data = CloudWatchEc2Client(
+        dev_settings,
+        ec2_client=_NamedEc2Client(),
+        cloudwatch_client=StubCloudWatchClient(results=[]),
+    )
+    app.dependency_overrides[get_cloudwatch_client] = lambda: cw_no_data
+    empty_ov = client.post("/api/v1/analytics/resource-overview", json={"window_hours": 24})
+    assert empty_ov.status_code == 200
+    empty_body = empty_ov.json()
+    assert empty_body["estimate_status"] == "insufficient_data"
+    assert empty_body["estimated_water_liters"] is None
+    assert "Not enough data to estimate" in empty_body["plain_english_why"]
+
+
+class _MultiEc2Client:
+    def describe_instances(self, **kwargs: object) -> dict[str, object]:
+        instances = [
+            {
+                "InstanceId": "i-0123456789abcdef0",
+                "InstanceType": "t3.micro",
+                "State": {"Name": "running"},
+                "Placement": {"AvailabilityZone": "us-east-1a"},
+                "PlatformDetails": "Linux/UNIX",
+                "Tags": [{"Key": "Name", "Value": "WebApp-Prod"}],
+            },
+            {
+                "InstanceId": "i-0fedcba9876543210",
+                "InstanceType": "t3.small",
+                "State": {"Name": "stopped"},
+                "Placement": {"AvailabilityZone": "us-east-1b"},
+                "PlatformDetails": "Linux/UNIX",
+                "Tags": [{"Key": "Name", "Value": "Batch-Stopped"}],
+            },
+        ]
+        requested = kwargs.get("InstanceIds")
+        if isinstance(requested, list):
+            instances = [i for i in instances if i["InstanceId"] in requested]
+        return {"Reservations": [{"Instances": instances}]}
+
+
+class _MultiMetricCloudWatchClient:
+    def __init__(self, ts: datetime) -> None:
+        self._ts = ts
+
+    def get_metric_data(self, **kwargs: object) -> dict[str, object]:
+        queries = kwargs.get("MetricDataQueries") or []
+        instance_id = ""
+        for q in queries:  # type: ignore[union-attr]
+            dims = q.get("MetricStat", {}).get("Metric", {}).get("Dimensions", [])
+            if dims:
+                instance_id = dims[0].get("Value", "")
+                break
+        if instance_id == "i-0123456789abcdef0":
+            return {
+                "MetricDataResults": [
+                    {"Id": "cpu_util", "Timestamps": [self._ts], "Values": [12.0]}
+                ]
+            }
+        return {"MetricDataResults": []}
+
+
+def test_resources_summary_compares_fleet_and_handles_missing_data() -> None:
+    dev_settings = Settings(
+        _env_file=None,
+        app_env="development",
+        aws_region="us-east-1",
+        ec2_instance_id="i-0123456789abcdef0",
+    )
+    ts = datetime.now(timezone.utc) - timedelta(hours=1)
+    cw_multi = CloudWatchEc2Client(
+        dev_settings,
+        ec2_client=_MultiEc2Client(),
+        cloudwatch_client=_MultiMetricCloudWatchClient(ts),
+    )
+
+    app = create_app(dev_settings)
+    app.dependency_overrides[get_cloudwatch_client] = lambda: cw_multi
+    client = TestClient(app)
+
+    resp = client.post("/api/v1/analytics/resources-summary", json={"window_hours": 24})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["data_classification"] == "resources_summary"
+    assert body["resource_count"] == 2
+    assert body["estimated_resource_count"] == 1
+    assert body["total_estimated_water_liters"] > 0.0
+
+    rows = {r["resource_id"]: r for r in body["resources"]}
+    assert rows["i-0123456789abcdef0"]["estimate_status"] == "estimated"
+    assert (
+        rows["i-0123456789abcdef0"]["estimated_water_liters"]
+        == body["total_estimated_water_liters"]
+    )
+    assert rows["i-0fedcba9876543210"]["estimate_status"] == "insufficient_data"
+    assert rows["i-0fedcba9876543210"]["estimated_water_liters"] is None

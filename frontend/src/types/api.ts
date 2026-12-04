@@ -37,11 +37,17 @@ export interface MetricPoint {
 
 export interface Ec2InstanceMetadata {
   instance_id: string;
+  instance_name: string | null;
   region: string;
   instance_type: string | null;
   state: string | null;
   availability_zone: string | null;
   platform_details: string | null;
+}
+
+export interface Ec2InstanceListResponse {
+  region: string;
+  instances: Ec2InstanceMetadata[];
 }
 
 export interface CurrentMetricsResponse {
@@ -236,4 +242,91 @@ export interface ApiErrorPayload {
   error: string;
   message: string;
   details?: Record<string, unknown>;
+}
+
+export interface ResourceOverviewResponse {
+  data_classification: 'resource_overview';
+  resource_id: string;
+  resource_name: string | null;
+  resource_type: string | null;
+  region: string;
+  state: string | null;
+  window_hours: number;
+  period_label: string;
+  last_updated_at: string;
+  cloudwatch_delay_seconds: number;
+  usage_status: 'busy' | 'moderate' | 'lightly_used' | 'idle' | 'insufficient_data';
+  usage_label: string;
+  average_cpu_pct: number | null;
+  estimate_status: 'estimated' | 'insufficient_data';
+  estimated_water_liters: number | null;
+  uncertainty_low_liters: number | null;
+  uncertainty_high_liters: number | null;
+  estimated_energy_kwh: number | null;
+  wue_liters_per_kwh: number;
+  pue_factor: number;
+  plain_english_why: string;
+  plain_english_method: string;
+  top_action_title: string;
+  top_action_summary: string;
+  recommendations: RecommendationItem[];
+  trend_buckets: Array<{
+    timestamp: string;
+    cpu_utilization_pct: number;
+    period_hours: number;
+    estimated_it_energy_kwh: number;
+    estimated_total_energy_kwh: number;
+    estimated_water_liters: number;
+  }>;
+  assumptions: string[];
+}
+
+export interface ResourceSummaryRow {
+  resource_id: string;
+  resource_name: string | null;
+  resource_type: string | null;
+  region: string;
+  state: string | null;
+  usage_status: 'busy' | 'moderate' | 'lightly_used' | 'idle' | 'insufficient_data';
+  usage_label: string;
+  average_cpu_pct: number | null;
+  estimate_status: 'estimated' | 'insufficient_data';
+  estimated_water_liters: number | null;
+  uncertainty_low_liters: number | null;
+  uncertainty_high_liters: number | null;
+  estimated_energy_kwh: number | null;
+  top_action_title: string;
+}
+
+export interface ResourcesSummaryResponse {
+  data_classification: 'resources_summary';
+  region: string;
+  window_hours: number;
+  period_label: string;
+  last_updated_at: string;
+  resource_count: number;
+  estimated_resource_count: number;
+  total_estimated_water_liters: number | null;
+  total_uncertainty_low_liters: number | null;
+  total_uncertainty_high_liters: number | null;
+  total_estimated_energy_kwh: number | null;
+  resources: ResourceSummaryRow[];
+  notes: string[];
+}
+
+export interface AquaMindBriefResponse {
+  data_classification: 'analytics_with_optional_rag';
+  inputs_classification: 'live_aws_cloudwatch' | 'simulated_test_input';
+  summary_prompt_sent: string;
+  footprint_estimate: Record<string, unknown> | null;
+  optimization_analysis: OptimizationEvaluateResponse;
+  aquamind_status: 'answered' | 'not_configured' | 'skipped' | 'error';
+  aquamind_answer: string | null;
+  aquamind_citations: Array<{
+    source_uri?: string | null;
+    source_type?: string | null;
+    excerpt?: string;
+  }>;
+  aquamind_message: string | null;
+  generated_at: string;
 }

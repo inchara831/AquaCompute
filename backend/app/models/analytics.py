@@ -168,3 +168,82 @@ class AquaMindBriefResponse(BaseModel):
     aquamind_citations: list[dict[str, Any]] = Field(default_factory=list)
     aquamind_message: str | None = None
     generated_at: datetime
+
+
+class ResourceOverviewRequest(BaseModel):
+    instance_id: str | None = None
+    window_hours: int = Field(default=24, ge=1, le=168)
+    period_seconds: int | None = Field(default=None, ge=60, le=3600)
+
+
+class ResourceOverviewResponse(BaseModel):
+    """Beginner-friendly summary answering the 5 core dashboard questions for one resource."""
+
+    data_classification: Literal["resource_overview"] = "resource_overview"
+    resource_id: str
+    resource_name: str | None = None
+    resource_type: str | None = None
+    region: str
+    state: str | None = None
+    window_hours: int
+    period_label: str
+    last_updated_at: datetime
+    cloudwatch_delay_seconds: int
+    usage_status: Literal["busy", "moderate", "lightly_used", "idle", "insufficient_data"]
+    usage_label: str
+    average_cpu_pct: float | None = None
+    estimate_status: Literal["estimated", "insufficient_data"]
+    estimated_water_liters: float | None = None
+    uncertainty_low_liters: float | None = None
+    uncertainty_high_liters: float | None = None
+    estimated_energy_kwh: float | None = None
+    wue_liters_per_kwh: float
+    pue_factor: float
+    plain_english_why: str
+    plain_english_method: str
+    top_action_title: str
+    top_action_summary: str
+    recommendations: list[RecommendationItem] = Field(default_factory=list)
+    trend_buckets: list[PeriodBucketEstimate] = Field(default_factory=list)
+    assumptions: list[str] = Field(default_factory=list)
+
+
+class ResourcesSummaryRequest(BaseModel):
+    window_hours: int = Field(default=24, ge=1, le=168)
+    period_seconds: int | None = Field(default=None, ge=60, le=3600)
+    instance_ids: list[str] | None = Field(default=None, max_length=20)
+
+
+class ResourceSummaryRow(BaseModel):
+    resource_id: str
+    resource_name: str | None = None
+    resource_type: str | None = None
+    region: str
+    state: str | None = None
+    usage_status: Literal["busy", "moderate", "lightly_used", "idle", "insufficient_data"]
+    usage_label: str
+    average_cpu_pct: float | None = None
+    estimate_status: Literal["estimated", "insufficient_data"]
+    estimated_water_liters: float | None = None
+    uncertainty_low_liters: float | None = None
+    uncertainty_high_liters: float | None = None
+    estimated_energy_kwh: float | None = None
+    top_action_title: str
+
+
+class ResourcesSummaryResponse(BaseModel):
+    """Account/region-wide resource comparison and total estimated water footprint."""
+
+    data_classification: Literal["resources_summary"] = "resources_summary"
+    region: str
+    window_hours: int
+    period_label: str
+    last_updated_at: datetime
+    resource_count: int
+    estimated_resource_count: int
+    total_estimated_water_liters: float | None = None
+    total_uncertainty_low_liters: float | None = None
+    total_uncertainty_high_liters: float | None = None
+    total_estimated_energy_kwh: float | None = None
+    resources: list[ResourceSummaryRow] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)

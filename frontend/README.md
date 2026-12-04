@@ -1,6 +1,6 @@
-# AquaCompute Frontend (Person 2 Functional Verification UI)
+# AquaCompute Frontend — Classic Emerald Ink & Champagne Dashboard
 
-Plain, functional React + TypeScript + Vite interface built to verify Person 1's backend APIs, Person 2's water-footprint/optimization/what-if modules, and live AWS CloudWatch telemetry before final UI styling.
+Simple, beginner-friendly React + TypeScript + Vite dashboard styled consistently in **Emerald Ink (`#064E3B`)** and **Champagne (`#F8E7C9`)**.
 
 ## Setup & Run Locally
 
@@ -11,9 +11,9 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Ensure the FastAPI backend is running on `http://localhost:8000` (with `http://localhost:5173` in `CORS_ALLOW_ORIGINS`).
+Open `http://localhost:5173`. Ensure the FastAPI backend is running on `http://localhost:8000`.
 
-## Build & Frontend Tests
+## Tests & Production Build
 
 ```powershell
 cd frontend
@@ -21,14 +21,12 @@ npm test
 npm run build
 ```
 
-## Implemented Verification Panels & Data Labels
+## Dashboard Layout
 
-| Panel | Backend Endpoints | Provenance Badge |
-| :--- | :--- | :--- |
-| Backend & AWS Readiness | `GET /api/v1/health`, `GET /api/v1/config/status` | Shows missing config & 300s CloudWatch delay notice |
-| EC2 Metrics | `GET /api/v1/metrics/current` | `LIVE AWS TELEMETRY` (renders `Unavailable` when `null`) |
-| Water-Footprint Estimation | `POST /api/v1/footprint/estimate`, `POST /api/v1/analytics/footprint/period` | `CALCULATED ESTIMATE` (shows `insufficient_data` if CPU missing) |
-| Historical CloudWatch Trends | `GET /api/v1/metrics/history` | `LIVE AWS HISTORY` |
-| Optimization Recommendations | `POST /api/v1/analytics/recommendations` | `ADVISORY ONLY` (plus explicit `SYNTHETIC TEST MODE` toggle) |
-| What-If Simulator | `POST /api/v1/analytics/what-if`, `GET /api/v1/analytics/profiles` | `SIMULATED SCENARIO` |
-| AquaMind Integration | `GET /api/v1/aquamind/status`, `POST /api/v1/aquamind/ask` | `BEDROCK KB CONFIGURED` or `NOT CONFIGURED` |
+- **Main 5-Question Summary**: Shows at a glance (1) which AWS server is monitored, (2) estimated water footprint in liters (or *"Not enough data to estimate"*), (3) selected time period, (4) plain-English reason, and (5) top advisory action.
+- **Resource Breakdown & Trend**: Multi-resource comparison table, fleet **Total Estimated Water Footprint** across monitored servers, and simple bar trend chart (`TrendChart.tsx`) over `Last 1 hour`, `Last 6 hours`, `Last 24 hours`, or `Last 7 days`.
+- **Solutions Tabs**:
+  - **Recommendations (`Advisory Only`)**: Plain-English sizing and scheduling suggestions (never modifies AWS resources automatically).
+  - **What-If Simulator (`Simulated Scenario`)**: Compare server types, CPU levels, and runtime hours with potential water savings.
+  - **AquaMind Guide (`RAG Assistant`)**: Simple-English server brief + Q&A powered by Person 1's Amazon Bedrock Knowledge Base endpoint, with starter prompts and expandable citations.
+- **Expandable Technical Details**: Keeps raw CloudWatch metrics, formula assumptions, backend readiness checks, and synthetic workload testing tucked cleanly out of the way for non-technical users.

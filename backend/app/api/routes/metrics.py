@@ -8,9 +8,21 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.api.deps import get_cloudwatch_client
 from app.aws.cloudwatch import CloudWatchEc2Client
-from app.models.metrics import CurrentMetricsResponse, HistoricalMetricsResponse
+from app.models.metrics import (
+    CurrentMetricsResponse,
+    Ec2InstanceListResponse,
+    HistoricalMetricsResponse,
+)
 
 router = APIRouter(prefix="/metrics", tags=["EC2 CloudWatch Metrics"])
+
+
+@router.get("/instances", response_model=Ec2InstanceListResponse)
+def list_ec2_instances(
+    cw: CloudWatchEc2Client = Depends(get_cloudwatch_client),
+) -> Ec2InstanceListResponse:
+    """List accessible EC2 instances in the configured AWS region."""
+    return cw.list_instances()
 
 
 @router.get("/current", response_model=CurrentMetricsResponse)

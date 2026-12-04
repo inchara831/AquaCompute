@@ -1,110 +1,92 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiRequestError } from './api/client';
 import { AquaMindPanel } from './components/AquaMindPanel';
+import { TrendChart } from './components/TrendChart';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import type {
   AnalyticsCatalogResponse,
   AquaMindStatusResponse,
   ConfigStatusResponse,
   CurrentMetricsResponse,
-  FootprintEstimateResponse,
+  Ec2InstanceMetadata,
   HealthResponse,
-  HistoricalMetricsResponse,
   OptimizationEvaluateResponse,
-  PeriodFootprintResponse,
+  ResourceOverviewResponse,
+  ResourcesSummaryResponse,
 } from './types/api';
 
-function formatApiError(err: unknown): string {
+const TIME_PERIODS = [
+  { hours: 1, label: 'Last 1 hour' },
+  { hours: 6, label: 'Last 6 hours' },
+  { hours: 24, label: 'Last 24 hours' },
+  { hours: 168, label: 'Last 7 days' },
+];
+
+type ActiveTab = 'recommendations' | 'whatif' | 'aquamind';
+
+function friendlyError(err: unknown): string {
   if (err instanceof ApiRequestError) {
-    return `[${err.status}] ${err.errorCode}: ${err.message}`;
+    return err.message;
   }
-  return err instanceof Error ? err.message : 'Unexpected network error';
+  return err instanceof Error ? err.message : 'Unable to reach the AquaCompute backend.';
 }
 
 export default function App() {
-  const [instanceInput, setInstanceInput] = useState('');
+  const [selectedInstanceId, setSelectedInstanceId] = useState('');
+  const [manualInstanceId, setManualInstanceId] = useState('');
   const [windowHours, setWindowHours] = useState(24);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('recommendations');
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [config, setConfig] = useState<ConfigStatusResponse | null>(null);
   const [catalog, setCatalog] = useState<AnalyticsCatalogResponse | null>(null);
   const [aquaMindStatus, setAquaMindStatus] = useState<AquaMindStatusResponse | null>(null);
+  const [instances, setInstances] = useState<Ec2InstanceMetadata[]>([]);
 
-  const [liveMetrics, setLiveMetrics] = useState<CurrentMetricsResponse | null>(null);
-  const [history, setHistory] = useState<HistoricalMetricsResponse | null>(null);
-  const [footprint, setFootprint] = useState<FootprintEstimateResponse | null>(null);
-  const [periodFootprint, setPeriodFootprint] = useState<PeriodFootprintResponse | null>(null);
-  const [recommendations, setRecommendations] = useState<OptimizationEvaluateResponse | null>(null);
+  const [overview, setOverview] = useState<ResourceOverviewResponse | null>(null);
+  const [resourcesSummary, setResourcesSummary] = useState<ResourcesSummaryResponse | null>(null);
+  const [currentMetrics, setCurrentMetrics] = useState<CurrentMetricsResponse | null>(null);
 
   const [loadingBoot, setLoadingBoot] = useState(true);
-  const [loadingLive, setLoadingLive] = useState(false);
+  const [loadingResource, setLoadingResource] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
-  const [liveError, setLiveError] = useState<string | null>(null);
-  const [footprintError, setFootprintError] = useState<string | null>(null);
+  const [resourceError, setResourceError] = useState<string | null>(null);
 
-  // Explicit synthetic test mode ONLY for optimization testing when live AWS is unconfigured.
+  // Explicit synthetic practice runner inside Technical Details only
   const [syntheticCpuCsv, setSyntheticCpuCsv] = useState('3.2, 4.1, 2.8, 3.9');
   const [syntheticType, setSyntheticType] = useState('t3.medium');
+  const [syntheticResult, setSyntheticResult] = useState<OptimizationEvaluateResponse | null>(null);
   const [syntheticLoading, setSyntheticLoading] = useState(false);
 
-  const loadLivePipeline = useCallback(
-    async (overrideId?: string) => {
-      const target = (overrideId ?? instanceInput).trim() || undefined;
-      setLoadingLive(true);
-      setLiveError(null);
-      setFootprintError(null);
+  const loadResourceData = useCallback(
+    async (targetId?: string, hoursOverride?: number) => {
+      const resolvedId = (targetId ?? manualInstanceId.trim()) || selectedInstanceId || undefined;
+      const resolvedHours = hoursOverride ?? windowHours;
 
+      setLoadingResource(true);
+      setResourceError(null);
       try {
-        const [currentResp, histResp] = await Promise.all([
-          api.getCurrentMetrics(target),
-          api.getHistoricalMetrics(target),
-        ]);
-        setLiveMetrics(currentResp);
-        setHistory(histResp);
-
-        const [fpRes, periodRes, recRes] = await Promise.allSettled([
-          api.estimateFootprint({
-            instance_id: target,
-            use_live_metrics: true,
-            window_hours: windowHours,
+        const [ov, cur, fleet] = await Promise.all([
+          api.getResourceOverview({
+            instance_id: resolvedId,
+            window_hours: resolvedHours,
           }),
-          api.estimatePeriodFootprint({ instance_id: target }),
-          api.evaluateRecommendations({
-            instance_id: target,
-            use_live_metrics: true,
-            lookback_hours: 6,
-          }),
+          api.getCurrentMetrics(resolvedId),
+          api.getResourcesSummary({ window_hours: resolvedHours }).catch(() => null),
         ]);
-
-        if (fpRes.status === 'fulfilled') {
-          setFootprint(fpRes.value);
-        } else {
-          setFootprint(null);
-          setFootprintError(formatApiError(fpRes.reason));
-        }
-
-        if (periodRes.status === 'fulfilled') {
-          setPeriodFootprint(periodRes.value);
-        } else {
-          setPeriodFootprint(null);
-        }
-
-        if (recRes.status === 'fulfilled') {
-          setRecommendations(recRes.value);
-        } else {
-          setRecommendations(null);
-        }
+        setOverview(ov);
+        setCurrentMetrics(cur);
+        setResourcesSummary(fleet);
       } catch (err) {
-        setLiveMetrics(null);
-        setHistory(null);
-        setFootprint(null);
-        setPeriodFootprint(null);
-        setLiveError(formatApiError(err));
+        setOverview(null);
+        setCurrentMetrics(null);
+        setResourcesSummary(null);
+        setResourceError(friendlyError(err));
       } finally {
-        setLoadingLive(false);
+        setLoadingResource(false);
       }
     },
-    [instanceInput, windowHours]
+    [manualInstanceId, selectedInstanceId, windowHours]
   );
 
   useEffect(() => {
@@ -124,354 +106,566 @@ export default function App() {
         setConfig(c);
         setCatalog(cat);
         setAquaMindStatus(am);
+
+        if (c.settings.aws_region_configured) {
+          try {
+            const listResp = await api.listInstances();
+            if (active) setInstances(listResp.instances);
+          } catch {
+            // Optional discovery: fall back to configured EC2_INSTANCE_ID if DescribeInstances is scoped.
+          }
+        }
+
+        const defaultId = c.settings.ec2_instance_id ?? '';
+        if (defaultId) {
+          setSelectedInstanceId(defaultId);
+        }
         if (c.configured_ready_for_live_ec2) {
-          await loadLivePipeline(c.settings.ec2_instance_id ?? undefined);
+          await loadResourceData(defaultId, 24);
         }
       } catch (err) {
         if (!active) return;
-        setBootError(formatApiError(err));
+        setBootError(friendlyError(err));
       } finally {
         if (active) setLoadingBoot(false);
       }
     }
     void bootstrap();
-    return () => {
-      active = false;
-    };
-  }, [loadLivePipeline]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  async function runSyntheticOptimizationTest() {
+  async function handleRunSyntheticPractice() {
     setSyntheticLoading(true);
-    setFootprintError(null);
     try {
       const samples = syntheticCpuCsv
         .split(',')
-        .map((v) => Number(v.trim()))
+        .map((s) => Number(s.trim()))
         .filter((n) => !Number.isNaN(n));
       const res = await api.evaluateRecommendations({
         use_live_metrics: false,
         simulated_instance_type: syntheticType,
         simulated_cpu_samples_pct: samples,
       });
-      setRecommendations(res);
-    } catch (err) {
-      setFootprintError(formatApiError(err));
+      setSyntheticResult(res);
+    } catch {
+      setSyntheticResult(null);
     } finally {
       setSyntheticLoading(false);
     }
   }
 
-  const cpuHistory = history?.series?.CPUUtilization?.datapoints ?? [];
+  const periodLabel =
+    overview?.period_label ??
+    TIME_PERIODS.find((p) => p.hours === windowHours)?.label ??
+    `Last ${windowHours} hours`;
 
   return (
-    <div className="container">
-      <header className="top-bar">
+    <div className="page-shell">
+      <header className="hero-header">
         <div>
-          <h1 style={{ margin: 0 }}>AquaCompute — Verification Console</h1>
-          <div className="muted">
-            Functional interface for live EC2 telemetry, documented WUE footprint estimates, advisory
-            optimization, what-if simulation, and AquaMind RAG.
-          </div>
+          <h1>AquaCompute</h1>
+          <p className="hero-subtitle">
+            Simple cloud water-footprint monitor — clear estimates from your AWS server activity.
+          </p>
         </div>
-        <div className="controls-row">
-          <input
-            aria-label="EC2 Instance ID override"
-            placeholder="Optional i-... override"
-            value={instanceInput}
-            onChange={(e) => setInstanceInput(e.target.value)}
-          />
-          <label>
-            Window (h):{' '}
-            <input
-              type="number"
-              min={1}
-              max={720}
-              style={{ width: 64 }}
-              value={windowHours}
-              onChange={(e) => setWindowHours(Number(e.target.value))}
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => void loadLivePipeline()}
-            disabled={loadingLive || loadingBoot}
-          >
-            {loadingLive ? 'Refreshing AWS...' : 'Fetch Live AWS Data'}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => setActiveTab('aquamind')}
+        >
+          Explain This with AquaMind
+        </button>
       </header>
 
-      {loadingBoot && <div className="notice notice-info">Checking backend status...</div>}
+      {/* Simple 2-control toolbar */}
+      <div className="toolbar-card">
+        <div className="control-group">
+          <div className="field">
+            <label htmlFor="resource-select">AWS Server (Resource)</label>
+            {instances.length > 0 ? (
+              <select
+                id="resource-select"
+                value={selectedInstanceId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedInstanceId(id);
+                  setManualInstanceId('');
+                  void loadResourceData(id, windowHours);
+                }}
+              >
+                {instances.map((inst) => (
+                  <option key={inst.instance_id} value={inst.instance_id}>
+                    {inst.instance_name
+                      ? `${inst.instance_name} (${inst.instance_id})`
+                      : inst.instance_id}{' '}
+                    — {inst.instance_type ?? 'EC2'}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                id="resource-select"
+                placeholder={
+                  config?.settings.ec2_instance_id ?? 'Configured EC2 ID (e.g. i-0123...)'
+                }
+                value={manualInstanceId || selectedInstanceId}
+                onChange={(e) => setManualInstanceId(e.target.value)}
+              />
+            )}
+          </div>
+
+          <div className="field">
+            <label htmlFor="period-select">Time Period</label>
+            <select
+              id="period-select"
+              value={windowHours}
+              onChange={(e) => {
+                const hrs = Number(e.target.value);
+                setWindowHours(hrs);
+                if (config?.configured_ready_for_live_ec2 || manualInstanceId.trim()) {
+                  void loadResourceData(undefined, hrs);
+                }
+              }}
+            >
+              {TIME_PERIODS.map((p) => (
+                <option key={p.hours} value={p.hours}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="control-group">
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => void loadResourceData()}
+            disabled={loadingResource || loadingBoot}
+          >
+            {loadingResource ? 'Refreshing...' : 'Refresh Data'}
+          </button>
+        </div>
+      </div>
+
+      {overview && (
+        <p className="muted" style={{ marginTop: -8, marginBottom: 14 }}>
+          Last checked: <strong>{new Date(overview.last_updated_at).toLocaleString()}</strong>.{' '}
+          AWS CloudWatch collects readings roughly every{' '}
+          {Math.round(overview.cloudwatch_delay_seconds / 60)} minutes, so metrics are slightly
+          delayed rather than instantaneous.
+        </p>
+      )}
+
+      {loadingBoot && <div className="banner banner-info">Checking connection to AquaCompute...</div>}
       {bootError && (
-        <div className="notice notice-error">
-          <strong>Backend unreachable:</strong> {bootError}
+        <div className="banner banner-error">
+          <strong>Cannot reach backend service:</strong> {bootError}
         </div>
       )}
 
-      {health && config && (
-        <section className="panel" aria-labelledby="status-heading">
-          <div className="panel-header">
-            <h2 id="status-heading">Backend & AWS Configuration Status</h2>
-            <span className="muted">
-              Backend {health.version} ({health.environment}) | Poll interval:{' '}
-              {config.settings.polling_interval_seconds}s | CW period:{' '}
-              {config.settings.cloudwatch_metric_period_seconds}s
-            </span>
+      {config && !config.configured_ready_for_live_ec2 && (
+        <div className="banner banner-setup" role="status">
+          <strong>AWS is not connected yet</strong> — live server readings are paused so no fake
+          numbers are shown.
+          <ul style={{ margin: '6px 0 8px 18px' }}>
+            {config.setup_instructions.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setActiveTab('whatif')}
+          >
+            Try Simulated What-If Calculator Instead
+          </button>
+        </div>
+      )}
+
+      {resourceError && (
+        <div className="banner banner-error">
+          <strong>Could not load live AWS data:</strong> {resourceError}
+        </div>
+      )}
+
+      {/* The 5 Core Questions at a Glance */}
+      <section aria-label="Key water footprint answers" className="answers-grid">
+        <article className="answer-tile">
+          <div className="answer-question">1. Monitored AWS Resource</div>
+          <div className="answer-value">
+            {overview
+              ? overview.resource_name || overview.resource_id
+              : config?.settings.ec2_instance_id ?? 'Not configured'}
           </div>
-          {!config.configured_ready_for_live_ec2 ? (
-            <div className="notice notice-warn">
-              <strong>AWS Not Configured for Live EC2 Monitoring.</strong> Missing:{' '}
-              {config.missing_configuration.join(', ')}.
-              <ul>
-                {config.setup_instructions.map((s) => (
-                  <li key={s}>{s}</li>
-                ))}
-              </ul>
-              <p className="muted">
-                No fake readings are substituted in Live Metrics views. You can still test the
-                What-If Simulator and Synthetic Optimization Test Mode below.
-              </p>
+          <div className="answer-detail">
+            {overview ? (
+              <>
+                ID: <code>{overview.resource_id}</code> ({overview.resource_type ?? 'EC2'} in{' '}
+                {overview.region}, {overview.state ?? 'unknown state'})
+              </>
+            ) : (
+              'Connect your AWS region and EC2 instance ID in backend/.env.'
+            )}
+          </div>
+          <div>
+            <span className="badge badge-live">Live AWS Data</span>
+          </div>
+        </article>
+
+        <article className="answer-tile">
+          <div className="answer-question">2. Estimated Water Footprint</div>
+          <div className="answer-value">
+            {overview
+              ? overview.estimate_status === 'estimated' &&
+                overview.estimated_water_liters !== null
+                ? `${overview.estimated_water_liters.toFixed(4)} Liters`
+                : 'Not enough data to estimate'
+              : 'Waiting for AWS data'}
+          </div>
+          <div className="answer-detail">
+            {overview?.estimate_status === 'estimated' &&
+            overview.uncertainty_low_liters !== null &&
+            overview.uncertainty_high_liters !== null
+              ? `Likely range: ${overview.uncertainty_low_liters.toFixed(
+                  4
+                )}–${overview.uncertainty_high_liters.toFixed(
+                  4
+                )} L. AWS does not measure exact liters per server.`
+              : 'Requires live server CPU activity readings from AWS CloudWatch.'}
+          </div>
+          <div>
+            <span className="badge badge-estimate">Calculated Estimate</span>
+          </div>
+        </article>
+
+        <article className="answer-tile">
+          <div className="answer-question">3. Time Period Covered</div>
+          <div className="answer-value">{periodLabel}</div>
+          <div className="answer-detail">
+            {overview?.estimated_energy_kwh !== null && overview?.estimated_energy_kwh !== undefined
+              ? `Estimated electricity used: ${overview.estimated_energy_kwh.toFixed(4)} kWh`
+              : 'Select a time window above to inspect usage and water estimates.'}
+          </div>
+          <div>
+            <span className="badge badge-estimate">Period Total</span>
+          </div>
+        </article>
+
+        <article className="answer-tile">
+          <div className="answer-question">4. Why Is It This Amount?</div>
+          <div className="answer-value" style={{ fontSize: '1.1rem' }}>
+            {overview ? overview.usage_label : 'No activity data yet'}
+          </div>
+          <div className="answer-detail">
+            {overview
+              ? overview.plain_english_why
+              : 'Once connected, AquaCompute translates your server CPU activity into estimated energy and cooling water.'}
+          </div>
+        </article>
+
+        <article className="answer-tile">
+          <div className="answer-question">5. Simple Action to Reduce It</div>
+          <div className="answer-value" style={{ fontSize: '1.08rem' }}>
+            {overview ? overview.top_action_title : 'Review idle runtime or server size'}
+          </div>
+          <div className="answer-detail">
+            {overview
+              ? overview.top_action_summary
+              : 'All suggestions are advisory only — AquaCompute never modifies your AWS servers automatically.'}
+          </div>
+          <div>
+            <span className="badge badge-advisory">Advisory Only</span>
+          </div>
+        </article>
+      </section>
+
+      {/* Resource-wise Card + Total + Simple Trend */}
+      {overview && (
+        <section className="card" aria-labelledby="resource-card-heading">
+          <div className="card-header">
+            <h2 id="resource-card-heading">Resource Breakdown & Trend</h2>
+            <span className="badge badge-estimate">Resource Comparison</span>
+          </div>
+
+          {resourcesSummary && resourcesSummary.resource_count > 1 && (
+            <div className="card card-champagne" style={{ marginBottom: 14 }}>
+              <div className="card-header">
+                <strong>
+                  Total Estimated Water Footprint ({resourcesSummary.period_label})
+                </strong>
+                <span className="badge badge-estimate">
+                  {resourcesSummary.estimated_resource_count} of {resourcesSummary.resource_count}{' '}
+                  servers with readings
+                </span>
+              </div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 700, color: '#064E3B' }}>
+                {resourcesSummary.total_estimated_water_liters !== null
+                  ? `${resourcesSummary.total_estimated_water_liters.toFixed(4)} Liters`
+                  : 'Not enough data to estimate'}
+              </div>
+              {resourcesSummary.total_uncertainty_low_liters !== null &&
+                resourcesSummary.total_uncertainty_high_liters !== null && (
+                  <div className="muted">
+                    Combined likely range:{' '}
+                    {resourcesSummary.total_uncertainty_low_liters.toFixed(4)}–
+                    {resourcesSummary.total_uncertainty_high_liters.toFixed(4)} L (
+                    {resourcesSummary.total_estimated_energy_kwh?.toFixed(4) ?? '0.0000'} kWh est.)
+                  </div>
+                )}
             </div>
+          )}
+
+          <table>
+            <thead>
+              <tr>
+                <th>Resource</th>
+                <th>Type & Region</th>
+                <th>Recent Usage</th>
+                <th>Est. Water ({overview.period_label})</th>
+                <th>Data Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(resourcesSummary && resourcesSummary.resources.length > 0
+                ? resourcesSummary.resources
+                : [overview]
+              ).map((row) => {
+                const isSelected = row.resource_id === overview.resource_id;
+                return (
+                  <tr
+                    key={row.resource_id}
+                    style={isSelected ? { backgroundColor: '#FDF6EA' } : undefined}
+                  >
+                    <td>
+                      <strong>{row.resource_name || row.resource_id}</strong>
+                      {row.resource_name && (
+                        <div className="muted">
+                          <code>{row.resource_id}</code>
+                        </div>
+                      )}
+                      {resourcesSummary && resourcesSummary.resource_count > 1 && !isSelected && (
+                        <button
+                          type="button"
+                          className="chip-btn"
+                          style={{ marginTop: 4 }}
+                          onClick={() => {
+                            setSelectedInstanceId(row.resource_id);
+                            setManualInstanceId('');
+                            void loadResourceData(row.resource_id, windowHours);
+                          }}
+                        >
+                          Inspect Server
+                        </button>
+                      )}
+                    </td>
+                    <td>
+                      {row.resource_type ?? 'EC2'} ({row.region})
+                    </td>
+                    <td>
+                      {row.average_cpu_pct !== null
+                        ? `${row.average_cpu_pct.toFixed(1)}% avg CPU — ${row.usage_label}`
+                        : 'Not enough data to estimate'}
+                    </td>
+                    <td>
+                      {row.estimated_water_liters !== null
+                        ? `${row.estimated_water_liters.toFixed(4)} Liters`
+                        : 'Not enough data to estimate'}
+                    </td>
+                    <td>
+                      <span className="badge badge-live">Live AWS</span>{' '}
+                      <span className="badge badge-estimate">Calculated Estimate</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <p className="muted" style={{ marginTop: 10 }}>
+            <strong>How it was calculated:</strong> {overview.plain_english_method}
+          </p>
+
+          <TrendChart buckets={overview.trend_buckets} periodLabel={overview.period_label} />
+        </section>
+      )}
+
+      {/* Calm Tabbed Solutions + AquaMind */}
+      <nav className="tabs" aria-label="AquaCompute solutions">
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'recommendations' ? 'active' : ''}`}
+          onClick={() => setActiveTab('recommendations')}
+        >
+          Recommendations
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'whatif' ? 'active' : ''}`}
+          onClick={() => setActiveTab('whatif')}
+        >
+          What-If Simulator
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${activeTab === 'aquamind' ? 'active' : ''}`}
+          onClick={() => setActiveTab('aquamind')}
+        >
+          Ask AquaMind (AI Guide)
+        </button>
+      </nav>
+
+      {activeTab === 'recommendations' && (
+        <section className="card" aria-labelledby="rec-heading">
+          <div className="card-header">
+            <h2 id="rec-heading">Advisory Recommendations</h2>
+            <span className="badge badge-advisory">Advisory Only — No Auto-Changes</span>
+          </div>
+          {!overview ? (
+            <p className="muted">
+              Connect an AWS EC2 instance to see tailored suggestions based on your real server
+              usage, or switch to the <strong>What-If Simulator</strong> tab to explore scenarios.
+            </p>
+          ) : overview.recommendations.length === 0 ? (
+            <p className="muted">
+              {overview.estimate_status === 'insufficient_data'
+                ? 'Not enough data to generate usage recommendations for this time period.'
+                : 'Your server usage looks steady — no immediate size or runtime reductions are suggested.'}
+            </p>
           ) : (
-            <div className="notice notice-info">
-              Target EC2: <code>{config.settings.ec2_instance_id}</code> in{' '}
-              <code>{config.settings.aws_region}</code>. Note: CloudWatch metrics are aggregated in{' '}
-              {config.settings.cloudwatch_metric_period_seconds}s periods (delayed, not instantaneous).
+            <div style={{ display: 'grid', gap: 12 }}>
+              {overview.recommendations.map((rec) => (
+                <div
+                  key={rec.recommendation_id}
+                  className="card card-champagne"
+                  style={{ marginBottom: 0 }}
+                >
+                  <div className="card-header">
+                    <strong>{rec.title}</strong>
+                    <span className="badge badge-estimate">
+                      Est. savings: {rec.estimated_water_reduction_pct.toFixed(1)}% (
+                      {rec.estimated_daily_water_saved_liters.toFixed(4)} L/day)
+                    </span>
+                  </div>
+                  <p style={{ margin: '4px 0 6px' }}>{rec.rationale}</p>
+                  <div className="muted">
+                    Assumptions: {rec.assumptions.join(' ')}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </section>
       )}
 
-      {/* Panel 1: Live EC2 Telemetry */}
-      <section className="panel" aria-labelledby="live-heading">
-        <div className="panel-header">
-          <h2 id="live-heading">EC2 Metrics</h2>
-          <span className="badge badge-live">Live AWS Telemetry</span>
-        </div>
+      {activeTab === 'whatif' && (
+        <WhatIfPanel
+          profiles={catalog?.profiles ?? []}
+          defaultInstanceType={overview?.resource_type}
+          defaultCpuPct={overview?.average_cpu_pct}
+        />
+      )}
 
-        {loadingLive && <p>Loading CloudWatch metrics...</p>}
-        {liveError && <div className="notice notice-error">{liveError}</div>}
-        {!loadingLive && !liveError && !liveMetrics && (
+      {activeTab === 'aquamind' && (
+        <AquaMindPanel
+          status={aquaMindStatus}
+          hasLiveMetrics={Boolean(config?.configured_ready_for_live_ec2)}
+          overview={overview}
+        />
+      )}
+
+      {/* Expandable Technical Details */}
+      <details className="technical-drawer">
+        <summary>Technical Details, Raw CloudWatch Metrics & Practice Test</summary>
+
+        <div style={{ marginTop: 12 }}>
+          <h3>Backend Connection Health</h3>
           <p className="muted">
-            No live CloudWatch data loaded yet. Configure AWS credentials/instance or click "Fetch
-            Live AWS Data".
+            API status: {health?.status ?? 'unknown'} | AWS EC2 target:{' '}
+            {health?.checks.aws_ec2_target ?? 'unknown'} | AquaMind KB:{' '}
+            {health?.checks.bedrock_kb ?? 'unknown'}
           </p>
-        )}
 
-        {liveMetrics && (
-          <>
-            <p className="muted">
-              Instance: <strong>{liveMetrics.instance.instance_id}</strong> (
-              {liveMetrics.instance.instance_type ?? 'unknown type'}, state:{' '}
-              {liveMetrics.instance.state ?? 'unknown'}, region: {liveMetrics.instance.region}) |
-              Collected: {new Date(liveMetrics.collected_at).toLocaleString()} | Period:{' '}
-              {liveMetrics.period_seconds}s
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Metric</th>
-                  <th>Stat</th>
-                  <th>Value</th>
-                  <th>Unit</th>
-                  <th>Status</th>
-                  <th>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {Object.values(liveMetrics.metrics).map((m) => (
-                  <tr key={m.metric_name}>
-                    <td>{m.metric_name}</td>
-                    <td>{m.statistic}</td>
-                    <td>{m.value !== null ? m.value.toFixed(2) : 'Unavailable'}</td>
-                    <td>{m.unit ?? '-'}</td>
-                    <td>{m.status}</td>
-                    <td>{m.timestamp ? new Date(m.timestamp).toLocaleString() : '-'}</td>
+          {currentMetrics && (
+            <>
+              <h3>Raw Amazon CloudWatch Readings (Live AWS Data)</h3>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Value</th>
+                    <th>Unit</th>
+                    <th>Status</th>
+                    <th>Recorded At</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {liveMetrics.notes.map((n) => (
-              <p key={n} className="muted">
-                {n}
-              </p>
-            ))}
-          </>
-        )}
-      </section>
+                </thead>
+                <tbody>
+                  {Object.values(currentMetrics.metrics).map((m) => (
+                    <tr key={m.metric_name}>
+                      <td>{m.metric_name}</td>
+                      <td>{m.value !== null ? m.value.toFixed(2) : 'Unavailable'}</td>
+                      <td>{m.unit ?? '-'}</td>
+                      <td>{m.status}</td>
+                      <td>{m.timestamp ? new Date(m.timestamp).toLocaleString() : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
 
-      {/* Panel 2: Calculated Water-Footprint Estimates */}
-      <section className="panel" aria-labelledby="footprint-heading">
-        <div className="panel-header">
-          <h2 id="footprint-heading">Water-Footprint Estimation (Module A)</h2>
-          <span className="badge badge-calculated">Calculated Estimate</span>
-        </div>
-        <p className="muted">
-          AWS does not measure liters of water directly. Estimates apply documented server CPU-power
-          curves, PUE ({catalog?.default_pue ?? 1.15}), and AWS direct WUE (
-          {catalog?.default_aws_wue_liters_per_kwh ?? 0.15} L/kWh).
-        </p>
-
-        {footprintError && <div className="notice notice-warn">{footprintError}</div>}
-
-        {footprint && (
-          <div>
-            <table>
-              <tbody>
-                <tr>
-                  <th>Estimated Water Footprint</th>
-                  <td>
-                    <strong>{footprint.estimated_water_liters.toFixed(6)} L</strong> (over{' '}
-                    {footprint.inputs_used.window_hours}h)
-                  </td>
-                </tr>
-                <tr>
-                  <th>Estimated Facility Energy</th>
-                  <td>{footprint.estimated_energy_kwh.toFixed(6)} kWh</td>
-                </tr>
-                <tr>
-                  <th>Observed CPU Input</th>
-                  <td>
-                    {footprint.inputs_used.cpu_utilization_pct !== null
-                      ? `${footprint.inputs_used.cpu_utilization_pct.toFixed(2)}%`
-                      : 'Insufficient data'}{' '}
-                    ({footprint.inputs_used.metrics_source})
-                  </td>
-                </tr>
-                <tr>
-                  <th>Methodology</th>
-                  <td>
-                    <code>{footprint.methodology_name}</code> — {footprint.methodology_reference}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <ul>
-              {footprint.assumptions.map((a) => (
-                <li key={a} className="muted">
-                  {a}
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {periodFootprint && (
-          <div style={{ marginTop: 12 }}>
-            <h3>Time-Period Total ({periodFootprint.datapoints_used} CloudWatch buckets)</h3>
-            <p>
-              Total Water: <strong>{periodFootprint.total_estimated_water_liters.toFixed(6)} L</strong>{' '}
-              (Uncertainty ±40%: {periodFootprint.uncertainty_low_liters.toFixed(6)}–
-              {periodFootprint.uncertainty_high_liters.toFixed(6)} L) | Industry 1.80 L/kWh
-              benchmark: {periodFootprint.industry_avg_water_liters.toFixed(6)} L
-            </p>
-          </div>
-        )}
-      </section>
-
-      {/* Panel 3: Historical Trends */}
-      <section className="panel" aria-labelledby="history-heading">
-        <div className="panel-header">
-          <h2 id="history-heading">Historical CloudWatch Trends</h2>
-          <span className="badge badge-live">Live AWS History</span>
-        </div>
-        {cpuHistory.length === 0 ? (
-          <p className="muted">No historical CloudWatch CPU datapoints loaded.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>CPUUtilization (%)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {cpuHistory.slice(-12).map((pt) => (
-                <tr key={pt.timestamp}>
-                  <td>{new Date(pt.timestamp).toLocaleString()}</td>
-                  <td>{pt.value.toFixed(2)}%</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      {/* Panel 4: Advisory Optimization Recommendations */}
-      <section className="panel" aria-labelledby="opt-heading">
-        <div className="panel-header">
-          <h2 id="opt-heading">Optimization Recommendations (Module B)</h2>
-          <span className="badge badge-advisory">Advisory Only</span>
-        </div>
-
-        <div className="controls-row" style={{ marginBottom: 10 }}>
-          <span className="badge badge-simulated">Synthetic Test Mode</span>
-          <select value={syntheticType} onChange={(e) => setSyntheticType(e.target.value)}>
-            {(catalog?.profiles.map((p) => p.instance_type) ?? ['t3.medium', 't3.micro']).map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="Synthetic CPU samples"
-            value={syntheticCpuCsv}
-            onChange={(e) => setSyntheticCpuCsv(e.target.value)}
-            placeholder="e.g. 3.2, 4.1, 2.8"
-          />
-          <button
-            type="button"
-            onClick={() => void runSyntheticOptimizationTest()}
-            disabled={syntheticLoading}
-          >
-            {syntheticLoading ? 'Analyzing...' : 'Test Synthetic Workload'}
-          </button>
-        </div>
-
-        {recommendations && (
-          <div>
-            <p>
-              Input Source:{' '}
-              <span
-                className={`badge ${
-                  recommendations.inputs_classification === 'live_aws_cloudwatch'
-                    ? 'badge-live'
-                    : 'badge-simulated'
-                }`}
-              >
-                {recommendations.inputs_classification}
-              </span>{' '}
-              | Workload Band: <strong>{recommendations.workload_band}</strong> | Avg CPU:{' '}
-              {recommendations.average_cpu_pct ?? 'N/A'}%
-            </p>
-            <p className="muted">{recommendations.advisory_notice}</p>
-            {recommendations.recommendations.length === 0 ? (
-              <p className="muted">No optimization recommendations generated.</p>
-            ) : (
+          {overview && overview.assumptions.length > 0 && (
+            <>
+              <h3>Formula Assumptions & Uncertainty</h3>
               <ul>
-                {recommendations.recommendations.map((rec) => (
-                  <li key={rec.recommendation_id} style={{ marginBottom: 8 }}>
-                    <strong>{rec.title}</strong> — Est. reduction:{' '}
-                    {rec.estimated_water_reduction_pct.toFixed(2)}% (
-                    {rec.estimated_daily_water_saved_liters.toFixed(6)} L/day)
-                    <div className="muted">{rec.rationale}</div>
+                {overview.assumptions.map((a) => (
+                  <li key={a} className="muted">
+                    {a}
                   </li>
                 ))}
               </ul>
-            )}
+            </>
+          )}
+
+          <h3>Practice Recommendation Check (Simulated Test Input)</h3>
+          <p className="muted">
+            Useful for testing the recommendation logic when no live EC2 instance is connected.
+          </p>
+          <div className="control-group">
+            <select value={syntheticType} onChange={(e) => setSyntheticType(e.target.value)}>
+              {(catalog?.profiles.map((p) => p.instance_type) ?? ['t3.medium', 't3.micro']).map(
+                (t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                )
+              )}
+            </select>
+            <input
+              aria-label="Simulated CPU percentages"
+              value={syntheticCpuCsv}
+              onChange={(e) => setSyntheticCpuCsv(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => void handleRunSyntheticPractice()}
+              disabled={syntheticLoading}
+            >
+              {syntheticLoading ? 'Checking...' : 'Run Simulated Check'}
+            </button>
           </div>
-        )}
-      </section>
-
-      {/* Panel 5: What-If Simulator */}
-      <WhatIfPanel
-        profiles={catalog?.profiles ?? []}
-        defaultInstanceType={liveMetrics?.instance.instance_type}
-        defaultCpuPct={liveMetrics?.metrics?.CPUUtilization?.value ?? undefined}
-      />
-
-      {/* Panel 6: AquaMind Integration */}
-      <AquaMindPanel status={aquaMindStatus} />
+          {syntheticResult && (
+            <div style={{ marginTop: 10 }}>
+              <span className="badge badge-simulated">Simulated Test Input</span>{' '}
+              Band: <strong>{syntheticResult.workload_band}</strong> (Avg CPU:{' '}
+              {syntheticResult.average_cpu_pct}%) —{' '}
+              {syntheticResult.recommendations.map((r) => r.title).join('; ') ||
+                'No changes suggested'}
+            </div>
+          )}
+        </div>
+      </details>
     </div>
   );
 }
