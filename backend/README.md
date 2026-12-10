@@ -18,16 +18,16 @@ copy .env.example .env   # Windows (or `cp .env.example .env`)
 
 Edit `backend/.env` with your **real** values (never commit `.env`):
 - `AWS_REGION`: e.g., `us-east-1` or `ap-south-1`
-- `AWS_PROFILE`: your local AWS CLI SSO/named profile (leave empty if using IAM role or env credentials)
+- `AWS_PROFILE`: your local AWS CLI IAM or IAM Identity Center profile (leave empty when using an AWS-hosted IAM role)
 - `EC2_INSTANCE_ID`: real EC2 instance ID (`i-...`) in your account
 - `S3_BUCKET_NAME`: your AquaCompute S3 bucket (optional until S3/RAG is provisioned)
 - `BEDROCK_KB_ID` & `BEDROCK_REGION`: set after provisioning your Bedrock Knowledge Base
 
 ### Secure local IAM authentication (Windows)
 
-For a local workstation without IAM Identity Center, use a dedicated IAM user with **no console password** and one programmatic access key. Do not use root access keys, put keys in `.env`, or send them in chat. Create an IAM policy from [ec2-cloudwatch-local-monitoring-policy.json](infra/iam-policies/ec2-cloudwatch-local-monitoring-policy.json), replacing its region, account ID, and instance ID placeholders so `ec2:MonitorInstances` is limited to the one selected EC2 instance. Attach that policy to the dedicated user, then create its access key.
+For a local workstation without IAM Identity Center, use a dedicated IAM user with console sign-in and MFA; do not create access keys. Attach the AWS managed `SignInLocalDevelopmentAccess` policy and a custom policy from [ec2-cloudwatch-local-monitoring-policy.json](infra/iam-policies/ec2-cloudwatch-local-monitoring-policy.json), replacing its region, account ID, and instance ID placeholders so `ec2:MonitorInstances` is limited to the one selected EC2 instance. AWS CLI browser sign-in then manages short-lived credentials; root user credentials are not needed.
 
-From the repository root, run `.\tools\connect-aws.ps1 -Region <region> -InstanceId <instance-id>`. The script accepts both key fields through hidden prompts, verifies the caller with STS, checks the named EC2 instance and CloudWatch CPU metrics, enables EC2 detailed monitoring, writes only non-secret settings to `backend/.env`, and runs the API in the foreground. Credentials remain process environment variables and are cleared when the server exits with Ctrl+C. In another terminal, run `cd frontend; npm run dev` and open `http://localhost:5173`.
+From the repository root, run `.\tools\connect-aws.ps1 -Region <region> -InstanceId <instance-id>`. AWS CLI opens a browser so you sign in directly; no password or key is entered into the script or chat. It verifies the caller with STS, checks the selected EC2 instance and CloudWatch CPU metrics, enables EC2 detailed monitoring, writes only non-secret settings to `backend/.env`, and runs the API in the foreground with `AWS_PROFILE` set in the process environment. In another terminal, run `cd frontend; npm run dev` and open `http://localhost:5173`. Run `aws logout --profile aquacompute-local` when you want to clear the cached login session.
 
 EC2 basic monitoring emits most standard metrics every five minutes at no metric charge. Detailed monitoring emits them every minute and incurs CloudWatch metric charges; this setup enables it only for the selected instance. New or newly enabled metrics can take a few minutes to appear. See [AWS EC2 detailed monitoring](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/manage-detailed-monitoring.html).
 

@@ -5,18 +5,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-function Read-HiddenText([string]$Prompt) {
-    $secure = Read-Host -Prompt $Prompt -AsSecureString
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try {
-        return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
-    }
-    finally {
-        [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
-        $secure.Dispose()
-    }
-}
-
 function Invoke-Aws([string[]]$Arguments) {
     $result = & $script:AwsExecutable @Arguments
     if ($LASTEXITCODE -ne 0) {
@@ -27,6 +15,7 @@ function Invoke-Aws([string[]]$Arguments) {
 
 function Connect-AquaComputeAws {
     param([string]$TargetRegion, [string]$TargetInstanceId)
+    $profileName = 'aquacompute-local'
 
     $script:AwsExecutable = (Get-Command aws.exe -ErrorAction SilentlyContinue).Source
     if (-not $script:AwsExecutable) {
@@ -42,95 +31,100 @@ function Connect-AquaComputeAws {
     if (-not $TargetInstanceId) { $TargetInstanceId = Read-Host 'Existing EC2 instance ID (i-...)' }
     if ($TargetInstanceId -notmatch '^i-[0-9a-fA-F]{8,17}$') { throw 'Enter a valid EC2 instance ID (i-...).' }
 
-    Write-Host 'Enter the dedicated IAM user access key. Inputs are hidden and are used only in this PowerShell process.'
-    $accessKeyId = Read-HiddenText 'AWS access key ID'
-    $secretAccessKey = Read-HiddenText 'AWS secret access key'
-    if (-not $accessKeyId -or -not $secretAccessKey) { throw 'Both IAM access key fields are required.' }
+    # Save and restore the caller's AWS environment without ever printing it.
+    $awsEnvironmentNames = @(
+        'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN',
+        'AWS_PROFILE', 'AWS_REGION', 'AWS_DEFAULT_REGION'
+    )
+    $originalAwsEnvironment = @{}
+    foreach ($name in $awsEnvironmentNames) {
+        $originalAwsEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+    }
 
-    $env:AWS_ACCESS_KEY_ID = $accessKeyId
-    $env:AWS_SECRET_ACCESS_KEY = $secretAccessKey
-    $accessKeyId = $null
-    $secretAccessKey = $null
+    # Do not let unrelated or stale access keys override the temporary login profile.
+    $env:AWS_ACCESS_KEY_ID = $null
+    $env:AWS_SECRET_ACCESS_KEY = $null
     $env:AWS_SESSION_TOKEN = $null
-    $env:AWS_PROFILE = $null
+    $env:AWS_PROFILE = $profileName
     $env:AWS_REGION = $TargetRegion
     $env:AWS_DEFAULT_REGION = $TargetRegion
 
     try {
-    Write-Host 'Verifying AWS identity (only account number and IAM ARN are displayed)...'
-    $identity = (Invoke-Aws @('sts', 'get-caller-identity', '--query', '[Account,Arn]', '--output', 'text')).Trim()
-    if (-not $identity) { throw 'AWS did not return an identity.' }
-    Write-Host "Authenticated identity: $identity"
+        Write-Host "Starting AWS browser sign-in for profile '$profileName'. Sign in as your dedicated IAM user in the browser; never enter your AWS password in this terminal or chat."
+        $login = Invoke-Aws @('login', '--profile', $profileName, '--region', $TargetRegion)
+        if ($login) { Write-Host ($login -join [Environment]::NewLine) }
 
-    Write-Host "Checking EC2 instance $TargetInstanceId in $TargetRegion..."
-    $instance = (Invoke-Aws @(
-        'ec2', 'describe-instances', '--region', $TargetRegion,
-        '--instance-ids', $TargetInstanceId,
-        '--query', 'Reservations[0].Instances[0].[InstanceId,InstanceType,State.Name,Monitoring.State]',
-        '--output', 'text'
-    )).Trim()
-    if (-not $instance -or $instance -match '^None') { throw 'The instance was not returned. Confirm its ID, region, and IAM access.' }
-    Write-Host "EC2 instance: $instance"
+        Write-Host 'Verifying AWS identity (only account number and IAM ARN are displayed)...'
+        $identity = (Invoke-Aws @('sts', 'get-caller-identity', '--query', '[Account,Arn]', '--output', 'text')).Trim()
+        if (-not $identity) { throw 'AWS did not return an identity.' }
+        Write-Host "Authenticated identity: $identity"
 
-    if ($instance -match '\sdisabled$') {
-        Write-Host 'Enabling one-minute detailed monitoring for this instance. AWS charges for detailed CloudWatch metrics.'
-        Invoke-Aws @('ec2', 'monitor-instances', '--region', $TargetRegion, '--instance-ids', $TargetInstanceId) | Out-Null
-    }
+        Write-Host "Checking EC2 instance $TargetInstanceId in $TargetRegion..."
+        $instance = (Invoke-Aws @(
+            'ec2', 'describe-instances', '--region', $TargetRegion,
+            '--instance-ids', $TargetInstanceId,
+            '--query', 'Reservations[0].Instances[0].[InstanceId,InstanceType,State.Name,Monitoring.State]',
+            '--output', 'text'
+        )).Trim()
+        if (-not $instance -or $instance -match '^None') { throw 'The instance was not returned. Confirm its ID, region, and IAM access.' }
+        Write-Host "EC2 instance: $instance"
 
-    $end = [DateTime]::UtcNow
-    $start = $end.AddMinutes(-20)
-    $query = @(@{
-        Id = 'cpu'
-        MetricStat = @{
-            Metric = @{
-                Namespace = 'AWS/EC2'
-                MetricName = 'CPUUtilization'
-                Dimensions = @(@{ Name = 'InstanceId'; Value = $TargetInstanceId })
-            }
-            Period = 60
-            Stat = 'Average'
+        if ($instance -match '\sdisabled$') {
+            Write-Host 'Enabling one-minute detailed monitoring for this instance. AWS charges for detailed CloudWatch metrics.'
+            Invoke-Aws @('ec2', 'monitor-instances', '--region', $TargetRegion, '--instance-ids', $TargetInstanceId) | Out-Null
         }
-        ReturnData = $true
-    }) | ConvertTo-Json -Depth 8 -Compress
-    $cloudWatch = Invoke-Aws @(
-        'cloudwatch', 'get-metric-data', '--region', $TargetRegion,
-        '--metric-data-queries', $query,
-        '--start-time', $start.ToString('yyyy-MM-ddTHH:mm:ssZ'),
-        '--end-time', $end.ToString('yyyy-MM-ddTHH:mm:ssZ'),
-        '--query', 'MetricDataResults[0].[StatusCode,length(Values)]', '--output', 'text'
-    )
-    Write-Host "CloudWatch 60-second CPU query (status, datapoint count): $($cloudWatch -join ' ')"
 
-    $envFile = Join-Path $PSScriptRoot '..\backend\.env'
-    @(
-        'APP_ENV=development'
-        "AWS_REGION=$TargetRegion"
-        'AWS_PROFILE='
-        "EC2_INSTANCE_ID=$TargetInstanceId"
-        'POLLING_INTERVAL_SECONDS=60'
-        'CLOUDWATCH_METRIC_PERIOD_SECONDS=60'
-        'MAX_HISTORY_HOURS=168'
-        'CLOUDWATCH_LOGS_ENABLED=false'
-    ) | Set-Content -LiteralPath $envFile -Encoding utf8
+        $end = [DateTime]::UtcNow
+        $start = $end.AddMinutes(-20)
+        $query = @(@{
+            Id = 'cpu'
+            MetricStat = @{
+                Metric = @{
+                    Namespace = 'AWS/EC2'
+                    MetricName = 'CPUUtilization'
+                    Dimensions = @(@{ Name = 'InstanceId'; Value = $TargetInstanceId })
+                }
+                Period = 60
+                Stat = 'Average'
+            }
+            ReturnData = $true
+        }) | ConvertTo-Json -Depth 8 -Compress
+        $cloudWatch = Invoke-Aws @(
+            'cloudwatch', 'get-metric-data', '--region', $TargetRegion,
+            '--metric-data-queries', $query,
+            '--start-time', $start.ToString('yyyy-MM-ddTHH:mm:ssZ'),
+            '--end-time', $end.ToString('yyyy-MM-ddTHH:mm:ssZ'),
+            '--query', 'MetricDataResults[0].[StatusCode,length(Values)]', '--output', 'text'
+        )
+        Write-Host "CloudWatch 60-second CPU query (status, datapoint count): $($cloudWatch -join ' ')"
 
-    Write-Host "Wrote non-secret settings to $envFile. AWS keys were not written to disk."
-    Write-Host 'Starting the local FastAPI backend on http://127.0.0.1:8000 with process-only credentials...'
-    $backendPath = (Resolve-Path (Join-Path $PSScriptRoot '..\backend')).Path
-    Push-Location $backendPath
-    try {
-        & uv run --python 3.12 --with-requirements requirements.txt uvicorn app.main:app --host 127.0.0.1 --port 8000
+        $envFile = Join-Path $PSScriptRoot '..\backend\.env'
+        @(
+            'APP_ENV=development'
+            "AWS_REGION=$TargetRegion"
+            "AWS_PROFILE=$profileName"
+            "EC2_INSTANCE_ID=$TargetInstanceId"
+            'POLLING_INTERVAL_SECONDS=60'
+            'CLOUDWATCH_METRIC_PERIOD_SECONDS=60'
+            'MAX_HISTORY_HOURS=168'
+            'CLOUDWATCH_LOGS_ENABLED=false'
+        ) | Set-Content -LiteralPath $envFile -Encoding utf8
+
+        Write-Host "Wrote non-secret settings to $envFile. No long-lived AWS access keys are used."
+        Write-Host 'Starting the local FastAPI backend on http://127.0.0.1:8000 with short-lived AWS login credentials...'
+        $backendPath = (Resolve-Path (Join-Path $PSScriptRoot '..\backend')).Path
+        Push-Location $backendPath
+        try {
+            & uv run --python 3.12 --with-requirements requirements.txt uvicorn app.main:app --host 127.0.0.1 --port 8000
+        }
+        finally {
+            Pop-Location
+        }
     }
     finally {
-        Pop-Location
-    }
-    }
-    finally {
-        $env:AWS_ACCESS_KEY_ID = $null
-        $env:AWS_SECRET_ACCESS_KEY = $null
-        $env:AWS_SESSION_TOKEN = $null
-        $env:AWS_PROFILE = $null
-        $env:AWS_REGION = $null
-        $env:AWS_DEFAULT_REGION = $null
+        foreach ($name in $awsEnvironmentNames) {
+            [Environment]::SetEnvironmentVariable($name, $originalAwsEnvironment[$name], 'Process')
+        }
         Remove-Variable AwsExecutable -Scope Script -ErrorAction SilentlyContinue
     }
 }
