@@ -39,7 +39,14 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   });
 
   const text = await response.text();
-  const parsed = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let parsed: Record<string, unknown> = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      parsed = { message: text.slice(0, 500) };
+    }
+  }
 
   if (!response.ok) {
     throw new ApiRequestError({

@@ -57,6 +57,7 @@ export default function App() {
   const [syntheticType, setSyntheticType] = useState('t3.medium');
   const [syntheticResult, setSyntheticResult] = useState<OptimizationEvaluateResponse | null>(null);
   const [syntheticLoading, setSyntheticLoading] = useState(false);
+  const [syntheticError, setSyntheticError] = useState<string | null>(null);
 
   const loadResourceData = useCallback(
     async (targetId?: string, hoursOverride?: number) => {
@@ -136,6 +137,7 @@ export default function App() {
 
   async function handleRunSyntheticPractice() {
     setSyntheticLoading(true);
+    setSyntheticError(null);
     try {
       const samples = syntheticCpuCsv
         .split(',')
@@ -147,8 +149,9 @@ export default function App() {
         simulated_cpu_samples_pct: samples,
       });
       setSyntheticResult(res);
-    } catch {
+    } catch (err) {
       setSyntheticResult(null);
+      setSyntheticError(friendlyError(err));
     } finally {
       setSyntheticLoading(false);
     }
@@ -662,6 +665,11 @@ export default function App() {
               {syntheticResult.average_cpu_pct}%) —{' '}
               {syntheticResult.recommendations.map((r) => r.title).join('; ') ||
                 'No changes suggested'}
+            </div>
+          )}
+          {syntheticError && (
+            <div className="banner banner-error" role="alert">
+              {syntheticError}
             </div>
           )}
         </div>

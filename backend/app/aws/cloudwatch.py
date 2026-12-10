@@ -104,14 +104,23 @@ class CloudWatchEc2Client:
             )
         region = self._settings.aws_region.strip()
         try:
-            response = self._ec2(region).describe_instances(MaxResults=25)
+            ec2 = self._ec2(region)
+            response = ec2.describe_instances(MaxResults=1000)
         except Exception as exc:
             raise translate_aws_error(exc, context="ec2:DescribeInstances(list)") from exc
 
         instances: list[Ec2InstanceMetadata] = []
-        for res in response.get("Reservations", []):
-            for inst in res.get("Instances", []):
-                instances.append(self._to_metadata(inst, region))
+        while True:
+            for res in response.get("Reservations", []):
+                for inst in res.get("Instances", []):
+                    instances.append(self._to_metadata(inst, region))
+            next_token = response.get("NextToken")
+            if not next_token:
+                break
+            try:
+                response = ec2.describe_instances(MaxResults=1000, NextToken=next_token)
+            except Exception as exc:
+                raise translate_aws_error(exc, context="ec2:DescribeInstances(list)") from exc
         return Ec2InstanceListResponse(region=region, instances=instances)
 
     def describe_instance(self, instance_id: str, region: str) -> Ec2InstanceMetadata:

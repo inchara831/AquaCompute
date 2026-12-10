@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, ApiRequestError } from '../api/client';
 import type {
   AquaMindAskResponse,
@@ -27,6 +27,10 @@ export function AquaMindPanel({ status, hasLiveMetrics, overview }: AquaMindPane
   const [briefLoading, setBriefLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (hasLiveMetrics) setIncludeLive(true);
+  }, [hasLiveMetrics]);
 
   async function handleExplainCurrentServer() {
     if (!overview) return;

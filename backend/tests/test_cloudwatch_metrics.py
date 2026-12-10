@@ -55,6 +55,35 @@ class StubCloudWatchClient:
         return {"MetricDataResults": self._results}
 
 
+def test_instance_listing_follows_all_describe_instances_pages(
+    configured_settings: Settings,
+) -> None:
+    class PagedEc2Client:
+        calls: list[dict[str, Any]] = []
+
+        def describe_instances(self, **kwargs: Any) -> dict[str, Any]:
+            self.calls.append(kwargs)
+            if kwargs.get("NextToken") == "page-2":
+                return {"Reservations": [{"Instances": [{"InstanceId": "i-0fedcba9876543210"}]}]}
+            return {
+                "Reservations": [{"Instances": [{"InstanceId": "i-0123456789abcdef0"}]}],
+                "NextToken": "page-2",
+            }
+
+    ec2 = PagedEc2Client()
+    response = CloudWatchEc2Client(
+        configured_settings,
+        ec2_client=ec2,
+        cloudwatch_client=StubCloudWatchClient(),
+    ).list_instances()
+
+    assert [instance.instance_id for instance in response.instances] == [
+        "i-0123456789abcdef0",
+        "i-0fedcba9876543210",
+    ]
+    assert ec2.calls[1]["NextToken"] == "page-2"
+
+
 def test_current_metrics_handles_partial_and_unavailable_metrics(
     configured_settings: Settings,
 ) -> None:
