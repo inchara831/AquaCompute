@@ -9,7 +9,6 @@ export interface HealthResponse {
 
 export interface ConfigStatusResponse {
   configured_ready_for_live_ec2: boolean;
-  configured_ready_for_aquamind: boolean;
   settings: {
     aws_region_configured: boolean;
     aws_region: string | null;
@@ -18,8 +17,6 @@ export interface ConfigStatusResponse {
     ec2_instance_id: string | null;
     polling_interval_seconds: number;
     cloudwatch_metric_period_seconds: number;
-    s3_configured: boolean;
-    bedrock_configured: boolean;
   };
   missing_configuration: string[];
   setup_instructions: string[];
@@ -257,29 +254,6 @@ export interface WhatIfResponse {
   simulated_at: string;
 }
 
-export interface AquaMindStatusResponse {
-  status: 'configured' | 'not_configured';
-  bedrock_region: string | null;
-  knowledge_base_configured: boolean;
-  model_id: string | null;
-  setup_instructions: string[];
-}
-
-export interface AquaMindAskResponse {
-  answer: string;
-  citations: Array<{
-    source_uri: string | null;
-    source_type: string | null;
-    excerpt: string;
-    score: number | null;
-    metadata: Record<string, string>;
-  }>;
-  live_metrics_included: boolean;
-  bedrock_model_id: string;
-  provenance_note: string;
-  answered_at: string;
-}
-
 export interface ApiErrorPayload {
   status: number;
   error: string;
@@ -357,21 +331,4 @@ export interface ResourcesSummaryResponse {
   total_estimated_energy_kwh: number | null;
   resources: ResourceSummaryRow[];
   notes: string[];
-}
-
-export interface AquaMindBriefResponse {
-  data_classification: 'analytics_with_optional_rag';
-  inputs_classification: 'live_aws_cloudwatch' | 'simulated_test_input';
-  summary_prompt_sent: string;
-  footprint_estimate: Record<string, unknown> | null;
-  optimization_analysis: OptimizationEvaluateResponse;
-  aquamind_status: 'answered' | 'not_configured' | 'skipped' | 'error';
-  aquamind_answer: string | null;
-  aquamind_citations: Array<{
-    source_uri?: string | null;
-    source_type?: string | null;
-    excerpt?: string;
-  }>;
-  aquamind_message: string | null;
-  generated_at: string;
 }

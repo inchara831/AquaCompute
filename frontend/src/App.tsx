@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiRequestError } from './api/client';
-import { AquaMindPanel } from './components/AquaMindPanel';
 import { TrendChart } from './components/TrendChart';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import type {
   AnalyticsCatalogResponse,
-  AquaMindStatusResponse,
   ConfigStatusResponse,
   CurrentMetricsResponse,
   Ec2InstanceMetadata,
@@ -22,7 +20,7 @@ const TIME_PERIODS = [
   { hours: 168, label: 'Last 7 days' },
 ];
 
-type ActiveTab = 'recommendations' | 'whatif' | 'aquamind';
+type ActiveTab = 'recommendations' | 'whatif';
 
 function formatCloudWatchMetricPeriod(periodSeconds: number): string {
   if (periodSeconds >= 60 && periodSeconds % 60 === 0) {
@@ -48,7 +46,6 @@ export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [config, setConfig] = useState<ConfigStatusResponse | null>(null);
   const [catalog, setCatalog] = useState<AnalyticsCatalogResponse | null>(null);
-  const [aquaMindStatus, setAquaMindStatus] = useState<AquaMindStatusResponse | null>(null);
   const [instances, setInstances] = useState<Ec2InstanceMetadata[]>([]);
 
   const [overview, setOverview] = useState<ResourceOverviewResponse | null>(null);
@@ -104,17 +101,15 @@ export default function App() {
       setLoadingBoot(true);
       setBootError(null);
       try {
-        const [h, c, cat, am] = await Promise.all([
+        const [h, c, cat] = await Promise.all([
           api.getHealth(),
           api.getConfigStatus(),
           api.getAnalyticsCatalog(),
-          api.getAquaMindStatus(),
         ]);
         if (!active) return;
         setHealth(h);
         setConfig(c);
         setCatalog(cat);
-        setAquaMindStatus(am);
 
         if (c.settings.aws_region_configured) {
           try {
@@ -179,13 +174,6 @@ export default function App() {
             Simple cloud water-footprint monitor — clear estimates from your AWS server activity.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => setActiveTab('aquamind')}
-        >
-          Explain This with AquaMind
-        </button>
       </header>
 
       {/* Simple 2-control toolbar */}
@@ -509,7 +497,7 @@ export default function App() {
         </section>
       )}
 
-      {/* Calm Tabbed Solutions + AquaMind */}
+      {/* Recommendations and what-if tools */}
       <nav className="tabs" aria-label="AquaCompute solutions">
         <button
           type="button"
@@ -524,13 +512,6 @@ export default function App() {
           onClick={() => setActiveTab('whatif')}
         >
           What-If Simulator
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${activeTab === 'aquamind' ? 'active' : ''}`}
-          onClick={() => setActiveTab('aquamind')}
-        >
-          Ask AquaMind (AI Guide)
         </button>
       </nav>
 
@@ -585,14 +566,6 @@ export default function App() {
         />
       )}
 
-      {activeTab === 'aquamind' && (
-        <AquaMindPanel
-          status={aquaMindStatus}
-          hasLiveMetrics={Boolean(config?.configured_ready_for_live_ec2)}
-          overview={overview}
-        />
-      )}
-
       {/* Expandable Technical Details */}
       <details className="technical-drawer">
         <summary>Technical Details, Raw CloudWatch Metrics & Practice Test</summary>
@@ -601,8 +574,7 @@ export default function App() {
           <h3>Backend Connection Health</h3>
           <p className="muted">
             API status: {health?.status ?? 'unknown'} | AWS EC2 target:{' '}
-            {health?.checks.aws_ec2_target ?? 'unknown'} | AquaMind KB:{' '}
-            {health?.checks.bedrock_kb ?? 'unknown'}
+            {health?.checks.aws_ec2_target ?? 'unknown'}
           </p>
 
           {currentMetrics && (

@@ -18,7 +18,7 @@ describe('AquaCompute classic dashboard', () => {
             version: '0.1.0',
             environment: 'development',
             timestamp: '2026-11-30T10:00:00Z',
-            checks: { api: 'ok', aws_ec2_target: 'not_configured', bedrock_kb: 'not_configured' },
+            checks: { api: 'ok', aws_ec2_target: 'not_configured' },
           }),
           { status: 200 }
         );
@@ -27,7 +27,6 @@ describe('AquaCompute classic dashboard', () => {
         return new Response(
           JSON.stringify({
             configured_ready_for_live_ec2: false,
-            configured_ready_for_aquamind: false,
             settings: {
               aws_region_configured: false,
               aws_region: null,
@@ -36,8 +35,6 @@ describe('AquaCompute classic dashboard', () => {
               ec2_instance_id: null,
               polling_interval_seconds: 300,
               cloudwatch_metric_period_seconds: 300,
-              s3_configured: false,
-              bedrock_configured: false,
             },
             missing_configuration: ['AWS_REGION', 'EC2_INSTANCE_ID'],
             setup_instructions: ['Set AWS_REGION', 'Set EC2_INSTANCE_ID'],
@@ -70,18 +67,6 @@ describe('AquaCompute classic dashboard', () => {
                 architecture: 'arm64',
               },
             ],
-          }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/api/v1/aquamind/status')) {
-        return new Response(
-          JSON.stringify({
-            status: 'not_configured',
-            bedrock_region: null,
-            knowledge_base_configured: false,
-            model_id: null,
-            setup_instructions: ['Set BEDROCK_KB_ID'],
           }),
           { status: 200 }
         );
@@ -153,7 +138,7 @@ describe('AquaCompute classic dashboard', () => {
     });
   });
 
-  it('renders resource-wise overview, live AWS badge, trend chart, and AquaMind tab', async () => {
+  it('renders resource-wise overview, live AWS badge, trend chart, recommendations, and simulator', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/api/v1/health')) {
@@ -164,7 +149,7 @@ describe('AquaCompute classic dashboard', () => {
             version: '0.1.0',
             environment: 'development',
             timestamp: '2026-11-30T10:00:00Z',
-            checks: { api: 'ok', aws_ec2_target: 'configured', bedrock_kb: 'configured' },
+            checks: { api: 'ok', aws_ec2_target: 'configured' },
           }),
           { status: 200 }
         );
@@ -173,7 +158,6 @@ describe('AquaCompute classic dashboard', () => {
         return new Response(
           JSON.stringify({
             configured_ready_for_live_ec2: true,
-            configured_ready_for_aquamind: true,
             settings: {
               aws_region_configured: true,
               aws_region: 'us-east-1',
@@ -182,8 +166,6 @@ describe('AquaCompute classic dashboard', () => {
               ec2_instance_id: 'i-0123456789abcdef0',
               polling_interval_seconds: 300,
               cloudwatch_metric_period_seconds: 300,
-              s3_configured: false,
-              bedrock_configured: true,
             },
             missing_configuration: [],
             setup_instructions: [],
@@ -218,18 +200,6 @@ describe('AquaCompute classic dashboard', () => {
             industry_avg_wue_liters_per_kwh: 1.8,
             methodology_reference: 'AWS Sustainability',
             profiles: [],
-          }),
-          { status: 200 }
-        );
-      }
-      if (url.endsWith('/api/v1/aquamind/status')) {
-        return new Response(
-          JSON.stringify({
-            status: 'configured',
-            bedrock_region: 'us-east-1',
-            knowledge_base_configured: true,
-            model_id: 'anthropic.claude-3-haiku-20240307-v1:0',
-            setup_instructions: [],
           }),
           { status: 200 }
         );
@@ -379,27 +349,6 @@ describe('AquaCompute classic dashboard', () => {
           { status: 200 }
         );
       }
-      if (url.endsWith('/api/v1/aquamind/ask')) {
-        return new Response(
-          JSON.stringify({
-            answer: 'Your WebApp-Prod server is mostly idle [Source 1].',
-            citations: [
-              {
-                source_uri: 's3://docs/wue.pdf',
-                source_type: 'S3',
-                excerpt: 'WUE measures cooling water per IT kWh.',
-                score: 0.9,
-                metadata: {},
-              },
-            ],
-            live_metrics_included: true,
-            bedrock_model_id: 'anthropic.claude-3-haiku-20240307-v1:0',
-            provenance_note: 'CloudWatch does not directly measure liters of water.',
-            answered_at: '2026-11-30T10:00:00Z',
-          }),
-          { status: 200 }
-        );
-      }
       return new Response('{}', { status: 404 });
     });
 
@@ -416,12 +365,8 @@ describe('AquaCompute classic dashboard', () => {
     expect(screen.getAllByText(/WebApp-Prod/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText(/Estimated water footprint trend over time/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /Ask AquaMind \(AI Guide\)/i }));
-    expect(screen.getByRole('button', { name: /Generate Full AquaMind Brief/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /^Ask AquaMind$/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText(/Your WebApp-Prod server is mostly idle/i)).toBeInTheDocument();
-    });
+    expect(screen.queryByText(/AquaMind|AI Guide|Knowledge Base|Bedrock/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Recommendations/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /What-If Simulator/i })).toBeInTheDocument();
   });
 });

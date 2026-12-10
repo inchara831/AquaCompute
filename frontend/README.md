@@ -28,5 +28,4 @@ npm run build
 - **Solutions Tabs**:
   - **Recommendations (`Advisory Only`)**: Plain-English sizing and scheduling suggestions (never modifies AWS resources automatically).
   - **What-If Simulator (`Simulated Scenario`)**: Compare server types, CPU levels, and runtime hours with potential water savings.
-  - **AquaMind Guide (`RAG Assistant`)**: Simple-English server brief + Q&A powered by Person 1's Amazon Bedrock Knowledge Base endpoint, with starter prompts and expandable citations.
 - **Expandable Technical Details**: Keeps raw CloudWatch metrics, formula assumptions, backend readiness checks, and synthetic workload testing tucked cleanly out of the way for non-technical users.

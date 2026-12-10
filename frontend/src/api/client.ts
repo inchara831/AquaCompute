@@ -1,9 +1,6 @@
 import type {
   AnalyticsCatalogResponse,
   ApiErrorPayload,
-  AquaMindAskResponse,
-  AquaMindBriefResponse,
-  AquaMindStatusResponse,
   CollectionHistoryResponse,
   CollectNowResponse,
   ConfigStatusResponse,
@@ -78,17 +75,6 @@ export const api = {
     }),
   getResourcesSummary: (body: { window_hours: number; instance_ids?: string[] }) =>
     requestJson<ResourcesSummaryResponse>('/api/v1/analytics/resources-summary', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  generateAquaMindBrief: (body: {
-    instance_id?: string;
-    use_live_metrics: boolean;
-    window_hours: number;
-    ask_aquamind: boolean;
-    custom_question?: string;
-  }) =>
-    requestJson<AquaMindBriefResponse>('/api/v1/analytics/aquamind-brief', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -177,12 +163,6 @@ export const api = {
     }>;
   }) =>
     requestJson<WhatIfResponse>('/api/v1/analytics/what-if', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  getAquaMindStatus: () => requestJson<AquaMindStatusResponse>('/api/v1/aquamind/status'),
-  askAquaMind: (body: { question: string; include_live_metrics: boolean }) =>
-    requestJson<AquaMindAskResponse>('/api/v1/aquamind/ask', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
