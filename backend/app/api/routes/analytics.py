@@ -465,6 +465,7 @@ def _compute_resource_overview_for_metadata(
             window_hours=window_hours,
             period_label=period_label,
             last_updated_at=end_time,
+            aggregation_period_seconds=history.period_seconds,
             cloudwatch_delay_seconds=history.period_seconds,
             usage_status="insufficient_data",
             usage_label="Not enough data to estimate",
@@ -578,6 +579,7 @@ def _compute_resource_overview_for_metadata(
         window_hours=window_hours,
         period_label=period_label,
         last_updated_at=end_time,
+        aggregation_period_seconds=history.period_seconds,
         cloudwatch_delay_seconds=history.period_seconds,
         usage_status=usage_status,  # type: ignore[arg-type]
         usage_label=usage_label,

@@ -338,6 +338,8 @@ def test_list_instances_and_resource_overview_with_and_without_data() -> None:
     assert ov_resp.status_code == 200
     ov_body = ov_resp.json()
     assert ov_body["resource_name"] == "WebApp-Prod"
+    assert ov_body["aggregation_period_seconds"] == 3600
+    assert ov_body["cloudwatch_delay_seconds"] == 3600
     assert ov_body["estimate_status"] == "estimated"
     assert ov_body["usage_status"] == "idle"
     assert ov_body["estimated_water_liters"] > 0.0

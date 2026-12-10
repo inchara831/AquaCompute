@@ -246,7 +246,7 @@ describe('AquaCompute classic dashboard', () => {
             window_hours: 24,
             period_label: 'Last 24 hours',
             last_updated_at: '2026-11-30T10:00:00Z',
-            cloudwatch_delay_seconds: 300,
+            aggregation_period_seconds: 3600,
             usage_status: 'idle',
             usage_label: 'Mostly idle (very low activity)',
             average_cpu_pct: 3.4,
@@ -409,6 +409,8 @@ describe('AquaCompute classic dashboard', () => {
     await waitFor(() => {
       expect(screen.getAllByText(/0\.0152 Liters/i).length).toBeGreaterThanOrEqual(2);
     });
+    expect(screen.getByText('5 minutes')).toBeInTheDocument();
+    expect(screen.getByText('60 minutes')).toBeInTheDocument();
     expect(screen.getByText(/Total Estimated Water Footprint/i)).toBeInTheDocument();
     expect(screen.getByText(/Batch-Stopped/i)).toBeInTheDocument();
     expect(screen.getAllByText(/WebApp-Prod/i).length).toBeGreaterThanOrEqual(1);

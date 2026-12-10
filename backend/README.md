@@ -29,6 +29,8 @@ For a local workstation without IAM Identity Center, use a dedicated IAM user wi
 
 From the repository root, run `.\tools\connect-aws.ps1 -Region <region> -InstanceId <instance-id>`. AWS CLI opens a browser so you sign in directly; no password or key is entered into the script or chat. It verifies the caller with STS, checks the selected EC2 instance and CloudWatch CPU metrics, enables EC2 detailed monitoring, writes only non-secret settings to `backend/.env`, and runs the API in the foreground with `AWS_PROFILE` set in the process environment. In another terminal, run `cd frontend; npm run dev` and open `http://localhost:5173`. Run `aws logout --profile aquacompute-local` when you want to clear the cached login session.
 
+If the local browser callback is blocked, rerun the connector with `-Remote`. AWS CLI will provide a browser URL and ask for the one-time authorization code in the terminal; enter it only there and do not share it in chat.
+
 EC2 basic monitoring emits most standard metrics every five minutes at no metric charge. Detailed monitoring emits them every minute and incurs CloudWatch metric charges; this setup enables it only for the selected instance. New or newly enabled metrics can take a few minutes to appear. See [AWS EC2 detailed monitoring](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/manage-detailed-monitoring.html).
 
 Run the API server:

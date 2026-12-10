@@ -1,6 +1,7 @@
 param(
     [string]$Region,
-    [string]$InstanceId
+    [string]$InstanceId,
+    [switch]$Remote
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,7 +52,14 @@ function Connect-AquaComputeAws {
 
     try {
         Write-Host "Starting AWS browser sign-in for profile '$profileName'. Sign in as your dedicated IAM user in the browser; never enter your AWS password in this terminal or chat."
-        $login = Invoke-Aws @('login', '--profile', $profileName, '--region', $TargetRegion)
+        $loginArguments = @('login', '--profile', $profileName, '--region', $TargetRegion)
+        if ($Remote) {
+            # Use this when a firewall or the browser host prevents the local OAuth callback.
+            # The user enters the one-time authorization code directly into the terminal.
+            $loginArguments += '--remote'
+            Write-Host 'Using AWS remote browser sign-in. Enter the one-time authorization code only in this terminal; never send it in chat.'
+        }
+        $login = Invoke-Aws $loginArguments
         if ($login) { Write-Host ($login -join [Environment]::NewLine) }
 
         Write-Host 'Verifying AWS identity (only account number and IAM ARN are displayed)...'
@@ -76,7 +84,7 @@ function Connect-AquaComputeAws {
 
         $end = [DateTime]::UtcNow
         $start = $end.AddMinutes(-20)
-        $query = @(@{
+        $query = ConvertTo-Json -InputObject @(@{
             Id = 'cpu'
             MetricStat = @{
                 Metric = @{
@@ -88,7 +96,7 @@ function Connect-AquaComputeAws {
                 Stat = 'Average'
             }
             ReturnData = $true
-        }) | ConvertTo-Json -Depth 8 -Compress
+        }) -Depth 8 -Compress
         $cloudWatch = Invoke-Aws @(
             'cloudwatch', 'get-metric-data', '--region', $TargetRegion,
             '--metric-data-queries', $query,

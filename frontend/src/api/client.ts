@@ -4,10 +4,13 @@ import type {
   AquaMindAskResponse,
   AquaMindBriefResponse,
   AquaMindStatusResponse,
+  CollectionHistoryResponse,
+  CollectNowResponse,
   ConfigStatusResponse,
   CurrentMetricsResponse,
   Ec2InstanceListResponse,
   FootprintEstimateResponse,
+  FootprintStatusResponse,
   HealthResponse,
   HistoricalMetricsResponse,
   OptimizationEvaluateResponse,
@@ -89,10 +92,42 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  getHistoricalMetrics: (instanceId?: string) =>
-    requestJson<HistoricalMetricsResponse>(
-      `/api/v1/metrics/history${instanceId ? `?instance_id=${encodeURIComponent(instanceId)}` : ''}`
-    ),
+  getHistoricalMetrics: (
+    options:
+      | string
+      | {
+          instanceId?: string;
+          startTime?: string;
+          endTime?: string;
+          periodSeconds?: number;
+        } = {}
+  ) => {
+    const filters = typeof options === 'string' ? { instanceId: options } : options;
+    const query = new URLSearchParams();
+    if (filters.instanceId) query.set('instance_id', filters.instanceId);
+    if (filters.startTime) query.set('start_time', filters.startTime);
+    if (filters.endTime) query.set('end_time', filters.endTime);
+    if (filters.periodSeconds !== undefined) {
+      query.set('period_seconds', String(filters.periodSeconds));
+    }
+    const queryString = query.toString();
+    const suffix = queryString ? `?${queryString}` : '';
+    return requestJson<HistoricalMetricsResponse>(`/api/v1/metrics/history${suffix}`);
+  },
+  getCollectionHistory: (options: { instanceId?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (options.instanceId) query.set('instance_id', options.instanceId);
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    const queryString = query.toString();
+    const suffix = queryString ? `?${queryString}` : '';
+    return requestJson<CollectionHistoryResponse>(`/api/v1/collections${suffix}`);
+  },
+  collectNow: (body: { instance_id?: string; export_to_s3?: boolean }) =>
+    requestJson<CollectNowResponse>('/api/v1/collections/collect', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getFootprintStatus: () => requestJson<FootprintStatusResponse>('/api/v1/footprint/status'),
   estimateFootprint: (body: {
     instance_id?: string;
     use_live_metrics: boolean;
@@ -104,7 +139,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   getAnalyticsCatalog: () => requestJson<AnalyticsCatalogResponse>('/api/v1/analytics/profiles'),
-  estimatePeriodFootprint: (body: { instance_id?: string; period_seconds?: number }) =>
+  estimatePeriodFootprint: (body: {
+    instance_id?: string;
+    start_time?: string;
+    end_time?: string;
+    period_seconds?: number;
+    pue_factor?: number;
+    wue_liters_per_kwh?: number;
+  }) =>
     requestJson<PeriodFootprintResponse>('/api/v1/analytics/footprint/period', {
       method: 'POST',
       body: JSON.stringify(body),

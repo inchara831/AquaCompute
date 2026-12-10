@@ -24,6 +24,14 @@ const TIME_PERIODS = [
 
 type ActiveTab = 'recommendations' | 'whatif' | 'aquamind';
 
+function formatCloudWatchMetricPeriod(periodSeconds: number): string {
+  if (periodSeconds >= 60 && periodSeconds % 60 === 0) {
+    const minutes = periodSeconds / 60;
+    return `${minutes} minute${minutes === 1 ? '' : 's'}`;
+  }
+  return `${periodSeconds} second${periodSeconds === 1 ? '' : 's'}`;
+}
+
 function friendlyError(err: unknown): string {
   if (err instanceof ApiRequestError) {
     return err.message;
@@ -254,9 +262,17 @@ export default function App() {
       {overview && (
         <p className="muted" style={{ marginTop: -8, marginBottom: 14 }}>
           Last checked: <strong>{new Date(overview.last_updated_at).toLocaleString()}</strong>.{' '}
-          AWS CloudWatch collects readings roughly every{' '}
-          {Math.round(overview.cloudwatch_delay_seconds / 60)} minutes, so metrics are slightly
-          delayed rather than instantaneous.
+          CloudWatch metric period:{' '}
+          <strong>
+            {formatCloudWatchMetricPeriod(
+              currentMetrics?.period_seconds ??
+                config?.settings.cloudwatch_metric_period_seconds ??
+                overview.aggregation_period_seconds
+            )}
+          </strong>
+          . Trend chart buckets:{' '}
+          <strong>{formatCloudWatchMetricPeriod(overview.aggregation_period_seconds)}</strong>. New
+          datapoints can take a few minutes to appear.
         </p>
       )}
 

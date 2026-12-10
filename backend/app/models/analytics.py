@@ -188,7 +188,8 @@ class ResourceOverviewResponse(BaseModel):
     window_hours: int
     period_label: str
     last_updated_at: datetime
-    cloudwatch_delay_seconds: int
+    aggregation_period_seconds: int
+    cloudwatch_delay_seconds: int = Field(deprecated=True)
     usage_status: Literal["busy", "moderate", "lightly_used", "idle", "insufficient_data"]
     usage_label: str
     average_cpu_pct: float | None = None

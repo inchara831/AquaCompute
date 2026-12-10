@@ -89,6 +89,49 @@ export interface HistoricalMetricsResponse {
   series: Record<string, MetricHistorySeries>;
 }
 
+export interface CollectionRunStatus {
+  run_id: string;
+  trigger: 'manual_api' | 'eventbridge_lambda';
+  status: 'success' | 'partial' | 'failed';
+  instance_id: string | null;
+  region: string | null;
+  started_at: string;
+  completed_at: string | null;
+  records_stored: number;
+  error_message: string | null;
+}
+
+export interface CollectionRecord {
+  record_id: string;
+  instance_id: string;
+  region: string;
+  instance_type: string | null;
+  collected_at: string;
+  data_classification: 'live_aws_data';
+  metrics: Record<string, MetricPoint>;
+  s3_report_key: string | null;
+}
+
+export interface CollectionHistoryResponse {
+  instance_id: string;
+  region: string;
+  polling_interval_seconds: number;
+  latest_run: CollectionRunStatus | null;
+  records: CollectionRecord[];
+}
+
+export interface CollectNowResponse {
+  record: CollectionRecord;
+  run_status: CollectionRunStatus;
+}
+
+export interface FootprintStatusResponse {
+  integrated: boolean;
+  methodology_name: string | null;
+  message: string;
+  integration_instructions: string;
+}
+
 export interface FootprintEstimateResponse {
   data_classification: 'calculated_estimate';
   is_live_aws_data: boolean;
@@ -254,6 +297,8 @@ export interface ResourceOverviewResponse {
   window_hours: number;
   period_label: string;
   last_updated_at: string;
+  aggregation_period_seconds: number;
+  /** @deprecated Use aggregation_period_seconds. Retained for older API consumers. */
   cloudwatch_delay_seconds: number;
   usage_status: 'busy' | 'moderate' | 'lightly_used' | 'idle' | 'insufficient_data';
   usage_label: string;
